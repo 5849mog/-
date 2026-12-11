@@ -1,55 +1,69 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0c141b"><title>Ricochet Lab · 坦克算法竞技场</title>
-<link rel="stylesheet" href="./styles.css">
-</head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0c141b"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css"></head>
 <body>
-<header class="top"><div class="brand"><span class="logo">R</span><div><strong>RICOCHET LAB</strong><small>坦克算法竞技场</small></div></div><div class="top-tag"><span class="dot"></span> ENGINE / V0.1</div></header>
-<main>
+<header class="top"><div class="brand"><span class="logo">R</span><div><strong>RICOCHET LAB</strong><small>AI 坦克竞技平台</small></div></div><div class="top-tag"><span class="dot"></span> ENGINE / V0.2</div></header>
+<nav class="navigation" aria-label="平台导航"><button class="selected" data-view="arenaView" aria-selected="true">竞技场</button><button data-view="algorithmsView" aria-selected="false">算法库 <span id="algorithmCount">0</span></button><button data-view="mapsView" aria-selected="false">地图库 <span id="mapCount">4</span></button><button data-view="historyView" aria-selected="false">比赛档案</button></nav>
+<div id="toast" role="status" hidden></div>
+<main id="arenaView" class="view arena-layout">
 <section class="match">
-  <div class="scoreboard" aria-live="polite">
-    <div class="team blue"><span class="team-label">01 / COBALT</span><strong id="name0">玩家</strong><div class="hp" id="hp0"></div></div>
-    <div class="score-center"><div class="score"><span id="score0">0</span><i>:</i><span id="score1">0</span></div><div class="round-label"><span id="round">ROUND 01</span> <span id="timer">01:35</span></div></div>
-    <div class="team orange"><span class="team-label">02 / AMBER</span><strong id="name1">折射</strong><div class="hp" id="hp1"></div></div>
-  </div>
-  <div class="arena-shell">
-    <canvas id="arena" width="960" height="600" aria-label="坦克对战地图"></canvas>
-    <div class="arena-top"><span id="state" class="pill">待命</span><span id="mapLabel" class="pill">FIELD 01</span></div>
-    <div id="overlay" class="overlay"><div class="overlay-card"><p class="eyebrow">SIMULATION READY</p><h1>进入竞技场</h1><p>独立炮塔 · 反弹弹道 · 算法对决</p><button id="overlayStart" class="primary">启动对局 <span>→</span></button></div></div>
-  </div>
-  <div class="match-actions">
-    <div class="action-group"><button id="start" class="primary">新对局</button><button id="pause" disabled>暂停</button></div>
-    <div class="action-group"><label for="speed">速度</label><select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></div>
-    <span class="desktop-help">WASD / 方向键移动 · 鼠标瞄准 · 空格 / 左键射击</span>
-  </div>
-  <div id="touchControls" class="touch-controls">
-    <div class="joy-block"><div class="joystick" id="moveJoy" role="application" aria-label="移动摇杆"><div class="cross"></div><div class="knob"></div></div><small>移动 / MOVE</small></div>
-    <button id="fire" class="fire-button" aria-label="开火">FIRE<small>按住射击</small></button>
-    <div class="joy-block"><div class="joystick" id="aimJoy" role="application" aria-label="瞄准并射击摇杆"><div class="cross"></div><div class="knob"></div></div><small>瞄准并开火 / AIM</small></div>
-  </div>
-  <div class="stats"><div><span>蓝方射击 / 命中</span><strong id="stats0">0 / 0</strong></div><div><span>活动弹丸</span><strong id="bullets">0</strong></div><div><span>橙方射击 / 命中</span><strong id="stats1">0 / 0</strong></div></div>
+  <div class="scorebar"><div><span class="eyebrow">FREE FOR ALL</span><strong id="round">ROUND 01</strong></div><div class="clock" id="timer">01:35</div><div class="score-status"><span id="state" class="pill">待命</span><span id="mapLabel" class="pill">交叉火线</span></div></div>
+  <div id="scoreboard" class="score-grid"></div>
+  <div class="arena-shell"><canvas id="arena" width="960" height="600" aria-label="坦克对战地图"></canvas><div id="overlay" class="overlay"><div class="overlay-card"><p class="eyebrow">SIMULATION READY</p><h1>进入竞技场</h1><p>2–5 方自由混战 · AI 算法对决</p><button id="overlayStart" class="primary">启动对局 <span>→</span></button></div></div></div>
+  <div class="match-actions"><div class="action-group"><button id="start" class="primary">新对局</button><button id="pause" disabled>暂停</button></div><div class="action-group"><label for="speed">速度</label><select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></div><span class="desktop-help">WASD / 方向键 · 鼠标瞄准 · 空格 / 左键射击</span></div>
+  <div id="touchControls" class="touch-controls"><div class="joy-block"><div class="joystick" id="moveJoy" role="application" aria-label="移动摇杆"><div class="cross"></div><div class="knob"></div></div><small>移动 / MOVE</small></div><button id="fire" class="fire-button">FIRE<small>按住射击</small></button><div class="joy-block"><div class="joystick" id="aimJoy" role="application" aria-label="瞄准并射击摇杆"><div class="cross"></div><div class="knob"></div></div><small>瞄准并开火 / AIM</small></div></div>
+  <div class="stats"><div><span>存活选手</span><strong id="alive">2 / 2</strong></div><div><span>活动弹丸</span><strong id="bullets">0</strong></div><div><span>总命中</span><strong id="hits">0</strong></div></div>
 </section>
 <aside class="settings">
   <section class="panel"><div class="panel-title"><span class="index">01</span><h2>对局配置</h2></div>
-    <div class="mode-tabs" role="group" aria-label="对局模式"><button id="humanMode" aria-pressed="true" class="selected">人机对战</button><button id="botMode" aria-pressed="false">机机对战</button></div>
-    <label for="bot0">蓝方控制器</label><select id="bot0" disabled><option value="human">玩家</option><option value="pursuit">先锋 · Pursuit</option><option value="bank">折射 · Bank</option><option value="guard">哨兵 · Guard</option><option value="custom">自定义 JS</option></select>
-    <label for="bot1">橙方控制器</label><select id="bot1"><option value="pursuit">先锋 · Pursuit</option><option value="bank" selected>折射 · Bank</option><option value="guard">哨兵 · Guard</option><option value="custom">自定义 JS</option></select>
-    <div class="pair"><div><label for="seed">地图种子</label><input id="seed" type="number" min="0" max="4294967295" value="5849"></div><div><label for="wins">获胜局数</label><select id="wins"><option value="1">1</option><option value="3" selected>3</option><option value="5">5</option></select></div></div>
-    <p class="tip">配置在下一次启动对局时生效。每局交换出生位置。</p>
+    <label for="playerCount">参赛方数</label><div class="count-tabs" id="countTabs"><button data-count="2" class="selected">2 方</button><button data-count="3">3 方</button><button data-count="4">4 方</button><button data-count="5">5 方</button></div>
+    <label for="mapSelect">比赛地图</label><select id="mapSelect"></select><canvas id="mapPreview" width="320" height="200" aria-label="所选地图预览"></canvas>
+    <div id="seatControls"></div>
+    <div class="pair"><div><label for="seed">地图种子</label><input id="seed" type="number" min="0" max="4294967295" value="5849"></div><div><label for="wins">目标胜局</label><select id="wins"><option value="1">1</option><option value="3" selected>3</option><option value="5">5</option></select></div></div>
+    <p class="tip">最多 1 名玩家，其余为 AI；全 AI 即机机混战。配置在新对局生效。</p>
+    <button class="wide" data-go="algorithmsView">管理自定义算法 →</button>
   </section>
-  <section class="panel"><div class="panel-title"><span class="index">02</span><h2>算法工作台</h2><span class="mini">JS / API v1</span></div>
-    <div class="mode-tabs"><button id="edit0" aria-pressed="true" class="selected">蓝方算法</button><button id="edit1" aria-pressed="false">橙方算法</button></div>
-    <textarea id="source" spellcheck="false" autocapitalize="off" aria-label="自定义 JavaScript 算法"></textarea>
-    <div class="editor-actions"><button id="loadFile">导入 .js</button><button id="restore">示例</button><button id="useBot" class="primary">使用此算法</button><input id="file" type="file" accept=".js,.mjs,text/javascript,text/plain" hidden></div>
-    <p class="tip">每 6 tick 请求一次同步 decide(state)。Worker 隔离页面线程，150ms 决策超时自动停用。仅执行自己信任的代码。</p>
-    <p id="notice" role="status" class="notice">等待算法配置</p>
-    <details><summary>API 快速参考</summary><div class="api"><code>state.self / opponent</code>：位置、朝向、HP、冷却<br><code>state.map.walls / bullets</code>：障碍与弹丸<br><code>state.rules / tick / timeLeft</code>：规则和时间<br>返回 <code>{moveX, moveY, aim, fire}</code>。位移分量 −1～1；aim 为弧度。<br><a href="./README.md">完整 API 文档</a></div></details>
-  </section>
-  <section class="panel log-panel"><div class="panel-title"><span class="index">03</span><h2>事件记录</h2></div><ol id="log"><li>引擎已就绪。</li></ol></section>
+  <section class="panel log-panel"><div class="panel-title"><span class="index">02</span><h2>事件记录</h2></div><ol id="log"><li>引擎已就绪。</li></ol></section>
 </aside>
 </main>
-<footer>RICOCHET LAB <span>·</span> 原创反弹坦克竞技场 <span>·</span> 60 Hz simulation / Worker-powered bots</footer>
+<main id="algorithmsView" class="view workspace" hidden>
+<section class="workspace-main">
+  <div class="section-header"><div><span class="eyebrow">BOT REGISTRY / API V2</span><h1>算法库</h1><p>让 AI 自主编写策略。保存、收藏、评估并任意组合参赛算法。</p></div><button id="newAlgorithm" class="primary">＋ 新建算法</button></div>
+  <div class="library-controls"><input id="algorithmSearch" type="search" placeholder="搜索算法、作者、标签…" aria-label="搜索算法"><select id="algorithmFilter" aria-label="筛选算法"><option value="all">全部算法</option><option value="favorite">收藏</option><option value="custom">自定义</option></select><select id="algorithmSort" aria-label="算法排序"><option value="recent">最近更新</option><option value="winrate">胜率</option><option value="games">参赛次数</option><option value="name">名称</option></select></div>
+  <div id="algorithmList" class="library-list"></div>
+  <section class="panel guidance"><div class="panel-title"><span class="index">AI</span><h2>自主算法开发</h2></div><p>复制完整环境规范，让任何编程 AI 自己决定策略和代码；你只需要导入它返回的 JS。</p><div class="steps"><span>01 复制环境规范</span><span>02 交给 AI</span><span>03 导入 JS</span><span>04 保存并参赛</span></div><button id="copyPrompt" class="primary">复制 AI 开发规范</button><details><summary>查看完整开发规范</summary><pre id="promptText"></pre></details></section>
+</section>
+<aside class="editor panel"><div class="panel-title"><span class="index">EDIT</span><h2 id="algorithmEditorTitle">新建算法</h2></div>
+  <label for="algorithmName">名称</label><input id="algorithmName" maxlength="60" placeholder="例如：Aquila v1">
+  <div class="pair"><div><label for="algorithmAuthor">作者 / AI 模型</label><input id="algorithmAuthor" maxlength="60" placeholder="例如：GPT"></div><div><label for="algorithmTags">标签</label><input id="algorithmTags" maxlength="150" placeholder="闪避, 寻路"></div></div>
+  <label for="algorithmDescription">策略说明</label><textarea id="algorithmDescription" rows="3" maxlength="500" placeholder="记录算法的主要思路、版本和优化点"></textarea>
+  <label for="source">完整 JS 源代码</label><textarea id="source" spellcheck="false" autocapitalize="off" aria-label="自定义 JavaScript 算法"></textarea>
+  <div class="editor-actions"><button id="loadFile">导入 .js</button><button id="downloadCode">导出 JS</button><button id="testAlgorithm">试运行</button><button id="saveAlgorithm" class="primary">保存算法</button><input id="file" type="file" accept=".js,.mjs,text/javascript,text/plain" hidden></div>
+  <p class="tip">API v2 · 2–5 方通用。Worker 单次决策超时自动停止。只运行自己信任的代码，Worker 不是恶意代码安全沙箱。</p><p id="algorithmNotice" role="status" class="notice"></p>
+</aside>
+</main>
+<main id="mapsView" class="view workspace" hidden>
+<section class="workspace-main"><div class="section-header"><div><span class="eyebrow">MAP WORKSHOP</span><h1>地图库</h1><p>从四种地图开始，也可以设计自己的竞技场。</p></div><button id="newMap" class="primary">＋ 创作地图</button></div>
+  <div class="library-controls"><input id="mapSearch" type="search" placeholder="搜索地图…" aria-label="地图搜索"><select id="mapFilter"><option value="all">全部地图</option><option value="favorite">收藏</option><option value="custom">自定义</option></select></div><div id="mapList" class="map-list"></div>
+  <section class="panel guidance"><h2>地图尺寸与规则</h2><p>宽 640–2400，高 400–1600；最多 60 个障碍物，5 个出生点永远可用。尺寸、障碍与出生点都是实战物理数据，不只是装饰。</p></section>
+</section>
+<aside class="editor panel map-editor"><div class="panel-title"><span class="index">EDIT</span><h2 id="mapEditorTitle">创作地图</h2></div>
+ <label for="mapName">地图名称</label><input id="mapName" maxlength="60" value="新地图">
+ <div class="pair"><div><label for="mapWidth">宽度</label><input id="mapWidth" type="number" min="640" max="2400" value="1280"></div><div><label for="mapHeight">高度</label><input id="mapHeight" type="number" min="400" max="1600" value="800"></div></div>
+ <button id="resizeMap" class="wide">应用尺寸（等比例调整元素）</button>
+ <label>画笔</label><div id="mapTools" class="mode-tabs"><button data-tool="wall" class="selected">画障碍</button><button data-tool="erase">删除障碍</button><button data-tool="spawn">出生点</button></div>
+ <div id="spawnControls" hidden><label for="spawnIndex">移动出生点</label><select id="spawnIndex"><option value="0">01</option><option value="1">02</option><option value="2">03</option><option value="3">04</option><option value="4">05</option></select></div>
+ <canvas id="mapEditorCanvas" width="640" height="400" aria-label="地图编辑器"></canvas>
+ <p class="tip" id="mapHelp">拖动绘制矩形障碍，点击可添加 40×40 障碍。10 单位网格吸附。</p>
+ <div class="editor-actions"><button id="undoMap">撤销</button><button id="clearWalls">清空障碍</button><button id="saveMap" class="primary">保存地图</button></div>
+ <div class="editor-actions"><button id="importMap">导入 JSON</button><button id="exportMap">导出 JSON</button><input type="file" id="mapFile" accept=".json,application/json" hidden></div>
+ <p id="mapNotice" class="notice" role="status"></p>
+</aside>
+</main>
+<main id="historyView" class="view single-page" hidden>
+ <section class="workspace-main"><div class="section-header"><div><span class="eyebrow">MATCH ARCHIVE</span><h1>比赛档案</h1><p>完整结束的比赛会自动保存，并累计自定义算法战绩。</p></div><div class="editor-actions"><button id="exportBackup">导出备份</button><button id="importBackup">导入备份</button><input id="backupFile" type="file" accept=".json,application/json" hidden></div></div>
+ <div id="historyList" class="library-list"></div><p class="tip">本平台使用浏览器本地持久化，刷新页面不会丢失。清除网站数据或更换设备可能丢失记录，请定期导出备份。</p></section>
+</main>
+<footer>RICOCHET LAB <span>·</span> 原创 AI 竞技平台 <span>·</span> 60 Hz / 2–5 players / API V2</footer>
 <script type="module" src="./src/app.mjs"></script>
 </body></html>

@@ -1,130 +1,142 @@
-# Ricochet Lab · 坦克算法竞技场
+# Ricochet Lab · AI 坦克竞技平台
 
-一个原创、可扩展的 2D 坦克竞技场。核心以纯 JavaScript 实现，游戏逻辑与 Canvas 渲染、控制器完全分离。无第三方运行时依赖，可静态部署到 GitHub Pages。
+原创坦克自由混战平台，旨在让任意编程 AI 自主设计并实现策略。游戏核心无 DOM 依赖、固定时间步进，支持浏览器中的对战与离线确定性评测。无第三方运行时依赖、可静态部署到 GitHub Pages。
 
-## 启动
+## 快速运行
 
 ```sh
 npm test
 npm run serve
-# 打开 http://localhost:8080
+# http://localhost:8080
 ```
 
-不要直接双击 HTML：ES Module 和 Worker 需要 HTTP(S) 环境。
+ES Module 和 Worker 需要 HTTP(S)；不要直接双击 HTML。
 
-- 人机对战：蓝方玩家，橙方为内置或者自定义算法。
-- 机机对战：双方独立选择内置算法或自定义脚本。
-- 桌面：WASD / 方向键移动，鼠标瞄准，空格或鼠标左键射击。
-- 触屏：左摇杆移动，右摇杆瞄准并持续射击，中间开火按钮可以保持原炮塔角度射击。
-- 配置地图种子、胜局目标，支持 0.5× / 1× / 2× / 4× 比赛速度及暂停。
-- 自定义：编辑/导入 JS，点击“使用此算法”，启动新对局。双方源代码独立。
-- 内置算法：Pursuit（路径追踪）、Bank（反弹射击搜索）、Guard（距离控制与反弹射击）。
+## 操作与产品功能
+
+- **竞技场**：2、3、4、5 方自由混战。各席位可独立选择算法；至多一名人类玩家（任意席位），全 AI 即机机比赛。支持暂停、0.5× / 1× / 2× / 4×，地图种子、获胜局数配置。
+- **算法库**：复制 AI 开发规范，交给任意编程 AI 自主编写，然后粘贴或导入 .js，填写名称、作者和标签并保存。支持编辑、复制、删除、收藏、搜索、按胜率或参赛次数排序、一键加入阵容、导出独立 JS，并在 2 方、5 方场景中试运行算法。内置 Pursuit、Bank、Guard 作为参照，并非自定义算法的限制。
+- **地图库**：交叉火线 960×600，环形仓库 1280×800，迷雾走廊 1600×1000，巨型要塞 2000×1200。可改编内置地图或从空白地图创作，拖动绘制矩形墙、点击擦除、移动五个出生点、调整尺寸、撤销、导入/导出 JSON。
+- **比赛档案**：自动保存完成的比赛、每方得分与赢家；自定义算法累计参赛与获胜次数。
+- **持久化**：使用浏览器 localStorage，自动保存算法、地图、档案和阵容设置。数据保存在当前浏览器/站点，不需要后端账户，不会自动跨设备同步。可导出平台 JSON 备份，导入时按记录 ID 合并，保留本地已有记录。最多 100 条算法、80 张自定义地图、最近 100 场比赛记录；实际容量也受浏览器配额限制。
+- **桌面**：WASD/方向键移动，鼠标瞄准，空格或鼠标左键射击。
+- **移动端**：左摇杆移动，右摇杆瞄准并持续射击，独立开火按钮保持炮塔角度射击。
 
 ## 规则
 
-- 960×600 逻辑坐标，固定 60 Hz 更新；每辆坦克 3 HP，独立炮塔。
-- 圆形坦克碰撞体、矩形障碍、连续射线弹道检测。
-- 子弹在障碍和边界自动反弹，反弹后可能误伤发射者，最多 7 次反弹。
-- 开火冷却 0.48 s，单方最多 6 颗活动弹丸，弹丸寿命 6 s。
-- 95 秒回合限时，HP 较高者胜；同时阵亡或者相同 HP 的限时局为平局。每回合交换出生位置；先达到目标胜局数的选手获胜。最多 15 局，届时按胜局数判定，积分相同则整场平局。
-- 地图由种子派生；同一初始种子、相同输入序列、相同引擎版本可复现纯引擎结果。
+- 60 Hz 固定步进，圆形坦克碰撞体、矩形障碍、连续弹道反射检测。坦克每局初始 3 HP，独立炮塔。
+- 2–5 方无队友。击毁坦克后仍存活的选手继续对战；最后存活者赢得本回合。95 秒限时，独占最高 HP 者胜；最高 HP 并列或全灭则平局。
+- 每回合轮换所使用的出生点；先达到目标胜局数的选手获胜；最多 15 局，届时按胜局数判定，积分相同则整场平局。
+- 子弹撞障碍或边界自动反弹；反弹后可能误伤发射者；最多 7 次反弹、寿命 6 秒、单方最多 6 颗活动弹丸，开火冷却 0.48 秒。
+- 同一地图、种子、规则、引擎版本和输入序列可复现纯引擎结果。浏览器异步 Worker 调度可能导致对局结果有差异；严格复现请使用同步离线评测。
 
-## 自定义算法 API v1
+## 自定义算法 API v2
 
-脚本需声明同步函数 `decide(state)`，不使用 import/export，可在脚本顶层声明变量与辅助函数。每方独立 Worker，单局切换不会清除自定义脚本内变量；新比赛创建新 Worker。每 6 tick（模拟时间 100ms）请求一次决策。如果上一次请求仍未结束，不会堆积请求。异步结果由后续模拟 tick 使用，因此浏览器 Worker 调度可能造成实际对决时序不同；严格复现实验请直接使用纯引擎。
+平台内「复制 AI 开发规范」提供完整提示词，无需开发者手工实现任何具体策略。由外部编程 AI 生成代码，再导入平台，不依赖 API Key 或外部服务。
 
-```js
+需要声明同步函数 `decide(state)`，不使用 import/export、async 或第三方依赖：
+
+```javascript
 function decide(state) {
-  const { self, opponent } = state;
-  const dx = opponent.x - self.x;
-  const dy = opponent.y - self.y;
-  const angle = Math.atan2(dy, dx);
-  return {
-    moveX: Math.cos(angle),
-    moveY: Math.sin(angle),
-    aim: angle,
-    fire: true
-  };
+  // 通用参考接口：可自行替换全部策略。
+  const { self, opponents } = state;
+  const target = opponents
+    .filter(t => t.alive)
+    .sort((a, b) => Math.hypot(a.x-self.x, a.y-self.y)
+      - Math.hypot(b.x-self.x, b.y-self.y))[0];
+  if (!target) return {};
+  const angle = Math.atan2(target.y-self.y, target.x-self.x);
+  return {moveX: Math.cos(angle), moveY: Math.sin(angle), aim: angle, fire:true};
 }
 ```
+
+每方独立 Worker，每 6 tick（模拟时间 100ms）请求一次决策。上次请求未完成时不堆积。初始化上限 1200ms，单次决策上限 150ms；抛错或超时使该席位停止行动。脚本顶层状态跨回合保留，新比赛重置。
+
+**安全边界：** Worker 不是恶意代码的安全沙箱。只执行信任的 JS；不允许算法依赖网络、浏览器存储或全局通信。平台不是跨用户在线算法市场，也未配置账号服务、云同步或在线多人联机。
 
 ### 输入快照
 
-所有坐标均以像素逻辑单位表示，x 向右、y 向下；角度单位弧度，0 向右，π/2 向下。速度以单位/秒表示，时间单位秒。
+x 向右、y 向下；单位为地图逻辑单位，速度为单位/秒，角度为弧度（0 向右、π/2 向下），时间为秒。状态独立复制；修改不会改变世界。
 
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| apiVersion | number | 当前为 1 |
-| tick / roundTick | number | 比赛总步数 / 本回合步数 |
-| dt | number | 1/60 秒 |
-| round / timeLeft | number | 当前回合 / 剩余秒数 |
-| seed | number | 本回合地图种子 |
-| map | object | width, height, walls: {x,y,w,h}[] |
-| rules | object | 坦克半径、速度、弹速、冷却、HP 等参数 |
-| self / opponent | Tank | 自己和对手 |
-| tanks | Tank[] | 两辆坦克，按 id 排列 |
-| bullets | Bullet[] | 活动弹丸 |
-| score | number[] | 蓝方、橙方胜局数 |
+| 字段 | 说明 |
+| --- | --- |
+| apiVersion | 2 |
+| tick / roundTick | 比赛总步数 / 当前回合步数 |
+| dt / round / timeLeft / seed | 1/60 秒 / 回合 / 剩余秒数 / 地图种子 |
+| playerCount / aliveCount | 参赛和存活选手数 |
+| map | name, width, height, walls: {x,y,w,h}[], spawns: {x,y}[] |
+| rules | 游戏全部物理与回合参数（不要硬编码） |
+| self | 自己的 Tank |
+| opponent | 最近的存活敌人（保持旧算法兼容） |
+| opponents | 全部其他坦克，包含已淘汰者 |
+| tanks | 所有坦克，按 id 排列 |
+| bullets | 所有活动弹丸 |
+| score | 各选手胜局数，按 id 排列 |
 
-`Tank = {id,x,y,heading,aim,hp,cooldown,shots,hits,radius}`
+`Tank = {id,x,y,heading,aim,hp,cooldown,shots,hits,kills,radius,alive}`
 
 `Bullet = {id,owner,x,y,vx,vy,bounces,life}`
 
-输入为独立快照，修改不会修改物理引擎世界。
-
-### 输出指令
+### 输出动作
 
 | 字段 | 规则 |
 |---|---|
-| moveX / moveY | 各为 -1～1；引擎将总长度限制为 1 |
-| aim | 有限弧度数值；null 或省略时移动方向控制炮塔 |
-| fire | true 时尝试开火，仍受冷却及弹丸数量限制 |
+| moveX / moveY | 各为 -1～1，总向量长度最多 1 |
+| aim | 有限弧度；null 或省略时移动方向控制炮塔 |
+| fire | 布尔 true 尝试开火，仍受冷却与活动弹丸数限制 |
 
-非法数值会归零；非布尔 true 不会开火。Worker 初始化限时 1200ms，单次决策限时 150ms，抛错或超时立即终止对应 Worker，控制器停止行动。
+无效值归零；非布尔 true 不会开火。
 
-**安全边界：** Worker 防止普通算法阻塞页面线程，不是恶意代码安全沙箱；自定义程序仍有 Web Worker 的浏览器权限。只加载可信任的源代码。没有服务器端执行、排名服务器或在线联机服务。
+## 自定义地图格式
 
-## 纯引擎接入
-
-```js
-import { Arena, DT } from './src/engine.mjs';
-import { getAction } from './src/bots.mjs';
-
-const arena = new Arena({ seed: 123, rules: { roundsToWin: 3 } });
-
-while (arena.status === 'running') {
-  const actions = [getAction('pursuit', arena.snapshot(0)),
-                   getAction('bank', arena.snapshot(1))];
-  const events = arena.step(actions); // 固定 1/60 秒
-  // events: shot / hit / bounce / roundOver / matchOver
+```json
+{
+  "name": "空旷竞技场",
+  "width": 1280,
+  "height": 800,
+  "walls": [{"x": 600, "y": 300, "w": 40, "h": 200}],
+  "spawns": [
+    {"x": 80, "y": 100}, {"x": 1200, "y": 700},
+    {"x": 1200, "y": 100}, {"x": 80, "y": 700},
+    {"x": 640, "y": 40}
+  ]
 }
-console.log(arena.score, arena.status);
-if (arena.status === 'roundOver') arena.nextRound();
 ```
 
-`traceShot(map,x,y,angle,options)` 返回预测弹道线段；`lineClear(map,x,y,tx,ty,radius)` 判断路径能否穿透障碍；`createMap(seed)` 生成地图。引擎不引用 DOM，支持 Node.js 测试、离线批量评测与其他渲染器。
+宽 640–2400、高 400–1600；墙体 0–60 个、最小 12×12、不得越界；必须有 5 个互相间隔且远离边界/墙体的出生点，以兼容所有人数。编辑器自动检查这些限制；地图作者仍需自行确保所有区域连通及比赛公平。
 
-## 文件结构
-
-- `src/engine.mjs` — 世界状态、规则、几何碰撞、弹道反射、计分、API 快照
-- `src/bots.mjs` — 内置策略、简易路径规划、弹道搜索
-- `src/bot-worker.js` — 自定义 JS 算法执行线程
-- `src/controller.mjs` — 调度、超时、指令清洗
-- `src/app.mjs` — 页面输入、控制、固定步进循环、渲染
-- `index.html` / `styles.css` — 响应式工作台
-- `tests/` — Node.js 自动化测试
-
-版本 0.1.0 — 基础竞技场与算法接口；后续可扩展赛事批处理、地图编辑、回放和多种道具。
-
-### 整场离线算法评测
-
-可使用 `simulateMatch` 直接进行无界面、同步、可复现的机机比赛，无需等待真实时间：
+## 纯引擎和离线评测
 
 ```js
-import { simulateMatch } from './src/simulate.mjs';
+import { Arena } from './src/engine.mjs';
 import { bots } from './src/bots.mjs';
-const result = simulateMatch(bots.bank, bots.guard, { seed: 5849 });
+import { PRESETS } from './src/maps.mjs';
+import { simulateMatch } from './src/simulate.mjs';
+
+const arena = new Arena({ playerCount: 5, map: PRESETS[3], seed: 123 });
+arena.step([{}, {}, {}, {}, {}]);
+console.log(arena.snapshot(0));
+
+const result = simulateMatch(
+  [bots.bank, bots.guard, bots.pursuit, bots.bank, bots.guard],
+  { seed: 5849, map: PRESETS[2], rules: { roundsToWin: 3 } }
+);
 console.log(result); // winner, score, ticks, rounds
 ```
 
-也可把任意自己的同步 `decide(state)` 函数作为两个参数传入。此接口不使用 Worker，务必只调用可信的、能够及时返回的函数。结果包含各回合 HP、命中、射击、种子和步数，可用作排行榜/赛事系统的后续基础。
+`simulateMatch` 接受 2–5 个可信的同步决策函数数组；兼容旧版两个函数参数的调用方式。结果含每回合种子、HP、命中、射击、淘汰数和步数；用于严格复现与后续批量比赛系统。引擎还导出 `traceShot(map,x,y,angle,options)` 以及 `lineClear(map,x,y,tx,ty,radius)`。
+
+## 文件结构
+
+- `src/engine.mjs`：多方世界状态、几何碰撞、反弹、结算、快照。
+- `src/maps.mjs`：地图预设、数据格式校验。
+- `src/bots.mjs`：三个参考策略。
+- `src/bot-worker.js` / `src/controller.mjs`：异步执行、调度、超时和指令清洗。
+- `src/prompt.mjs`：供外部 AI 自主开发的完整规范。
+- `src/storage.mjs`：算法/地图/比赛持久化和备份。
+- `src/simulate.mjs`：同步离线评测。
+- `src/render.mjs`：地图、坦克、弹丸和特效绘制。
+- `src/app.mjs` / `index.html` / `styles.css`：工作台、地图编辑、输入控制。
+- `tests/`：Node.js 自动化测试。
+
+版本 0.2.0：AI 算法资产管理、地图创作、2–5 方混战、离线评测。

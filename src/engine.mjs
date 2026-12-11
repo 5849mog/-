@@ -2,7 +2,8 @@
  * Ricochet Lab — deterministic, DOM-independent simulation.
  * Coordinate system: +x right, +y down; angles in radians, clockwise.
  */
-export const VERSION = 1;
+import {validateMap, presetMap} from "./maps.mjs";
+export const VERSION = 2;
 export const DT = 1 / 60;
 export const RULES = Object.freeze({
   width: 960, height: 600, tankRadius: 17, tankSpeed: 152,
@@ -35,7 +36,7 @@ export function createMap(seed=1) {
   if(variant===0) walls.push({x:390,y:70,w:180,h:28},{x:390,y:502,w:180,h:28});
   if(variant===1) walls.push({x:110,y:280,w:126,h:28},{x:724,y:292,w:126,h:28});
   if(variant===2) walls.push({x:365,y:120,w:30,h:90},{x:565,y:390,w:30,h:90});
-  return {width:RULES.width,height:RULES.height,walls,seed:Number(seed)>>>0,variant};
+  return {...presetMap("classic"),walls,seed:Number(seed)>>>0,variant};
 }
 export function circleRect(x,y,r,rect) {
   const dx=x-clamp(x,rect.x,rect.x+rect.w),dy=y-clamp(y,rect.y,rect.y+rect.h);
@@ -93,46 +94,57 @@ export function lineClear(map,x,y,tx,ty,r=0) {
   return !wallImpact(map,x,y,tx-x,ty-y,r);
 }
 export class Arena {
-  constructor({seed=1,rules={}}={}) {
+  constructor({seed=1,rules={},playerCount=2,map=null}={}) {
+    if(!Number.isInteger(playerCount)||playerCount<2||playerCount>5)throw new RangeError("playerCount must be 2–5");
+    this.playerCount=playerCount;this.fixedMap=map?validateMap(map):null;
     this.rules={...RULES,...rules};
     this.seed=Number(seed)>>>0;
-    this.score=[0,0];this.round=0;this.tick=0;this.events=[];this.status='running';this.winner=null;
+    this.score=Array(playerCount).fill(0);this.round=0;this.tick=0;this.events=[];this.status='running';this.winner=null;
     this.nextBulletId=1;this.startRound();
   }
   startRound(){
-    this.round++;this.map=createMap((this.seed+Math.imul(this.round-1,2654435761))>>>0);
-    const side=(this.round%2===1)?1:-1;
-    this.tanks=[0,1].map(id=>{
-      const left=(id===0)===(side===1);
-      return {id,x:left?82:878,y:left?100:500,heading:left?0:Math.PI,aim:left?0:Math.PI,hp:this.rules.health,cooldown:0,shots:0,hits:0};
+    this.round++;
+    const seed=(this.seed+Math.imul(this.round-1,2654435761))>>>0;
+    this.map=this.fixedMap?{...structuredClone(this.fixedMap),seed,variant:0}:createMap(seed);
+    this.rules.width=this.map.width;this.rules.height=this.map.height;
+    // Rotating assignments make all seats visit each active spawn over successive rounds.
+    this.tanks=Array.from({length:this.playerCount},(_,id)=>{
+      const slot=(id+this.round-1)%this.playerCount,p=this.map.spawns[slot];
+      const aim=Math.atan2(this.map.height/2-p.y,this.map.width/2-p.x);
+      return {id,x:p.x,y:p.y,heading:aim,aim,hp:this.rules.health,cooldown:0,shots:0,hits:0,kills:0};
     });
     this.bullets=[];this.roundTick=0;this.status='running';this.roundWinner=null;
     this.events=[{type:'round',round:this.round}]; 
   }
   nextRound(){if(this.status==='roundOver')this.startRound();}
   snapshot(id){
-    const copy=t=>({...t,radius:this.rules.tankRadius});
+    const copy=t=>({...t,radius:this.rules.tankRadius,alive:t.hp>0});
+    const self=this.tanks[id];
+    if(!self)throw new RangeError("Invalid tank id");
+    const opponents=this.tanks.filter(t=>t.id!==id);
+    const nearest=[...opponents].sort((a,b)=>(b.hp>0)-(a.hp>0)||Math.hypot(a.x-self.x,a.y-self.y)-Math.hypot(b.x-self.x,b.y-self.y)||a.id-b.id)[0];
     return {apiVersion:VERSION,tick:this.tick,roundTick:this.roundTick,dt:DT,round:this.round,
+      playerCount:this.playerCount,aliveCount:this.tanks.filter(t=>t.hp>0).length,
       timeLeft:Math.max(0,this.rules.roundTime-this.roundTick*DT),seed:this.map.seed,
-      map:{width:this.map.width,height:this.map.height,walls:this.map.walls.map(w=>({...w}))},
-      rules:{...this.rules},self:copy(this.tanks[id]),opponent:copy(this.tanks[1-id]),
+      map:{name:this.map.name,width:this.map.width,height:this.map.height,walls:this.map.walls.map(w=>({...w})),spawns:this.map.spawns.map(p=>({...p}))},
+      rules:{...this.rules},self:copy(self),opponent:copy(nearest),opponents:opponents.map(copy),
       tanks:this.tanks.map(copy),bullets:this.bullets.map(b=>({...b})),score:[...this.score]};
   }
-  step(actions=[EMPTY_ACTION,EMPTY_ACTION]){
+  step(actions=[]){
     if(this.status!=='running')return [];
     this.events=[];this.tick++;this.roundTick++;
-    const r=this.rules,commands=[normalizeAction(actions[0]),normalizeAction(actions[1])];
+    const r=this.rules,commands=this.tanks.map(t=>normalizeAction(actions[t.id]));
     // Resolve axis sweeps in alternating order to avoid persistent side priority.
-    const order=this.tick%2?[0,1]:[1,0];
+    const order=Array.from({length:this.playerCount},(_,i)=>(i+this.tick)%this.playerCount);
     for(const id of order){
-      const t=this.tanks[id],other=this.tanks[1-id],a=commands[id];if(t.hp<=0)continue;
+      const t=this.tanks[id],a=commands[id];if(t.hp<=0)continue;
       t.cooldown=Math.max(0,t.cooldown-DT);
       const moving=Math.hypot(a.moveX,a.moveY)>.03;
       if(moving){
         const target=Math.atan2(a.moveY,a.moveX);
         t.heading+=clamp(angleDiff(target,t.heading),-r.turnSpeed*DT,r.turnSpeed*DT);
       }
-      const can=(x,y)=>!blocked(this.map,x,y,r.tankRadius)&&Math.hypot(x-other.x,y-other.y)>=r.tankRadius*2-EPS;
+      const can=(x,y)=>!blocked(this.map,x,y,r.tankRadius)&&this.tanks.every(other=>other.id===id||other.hp<=0||Math.hypot(x-other.x,y-other.y)>=r.tankRadius*2-EPS);
       const dx=a.moveX*r.tankSpeed*DT,dy=a.moveY*r.tankSpeed*DT;
       if(can(t.x+dx,t.y))t.x+=dx;
       if(can(t.x,t.y+dy))t.y+=dy;
@@ -147,7 +159,7 @@ export class Arena {
       this.bullets.push({id:this.nextBulletId++,owner:id,x:t.x+ux*muzzle,y:t.y+uy*muzzle,vx:ux*r.bulletSpeed,vy:uy*r.bulletSpeed,bounces:0,life:r.bulletLife});
       t.cooldown=r.fireCooldown;t.shots++;this.events.push({type:'shot',id});
     }
-    const survivors=[],damage=[0,0];
+    const survivors=[],damage=Array(this.playerCount).fill(0),lastHit=Array(this.playerCount).fill(null);
     for(const b of this.bullets){
       b.life-=DT;if(b.life<=0)continue;
       let remain=DT,alive=true;
@@ -160,21 +172,26 @@ export class Arena {
           const hit=rayCircle(b.x,b.y,dx,dy,t.x,t.y,r.tankRadius+r.bulletRadius);
           if(hit!==null&&hit<best){best=hit;target=t;}
         }
-        if(target){b.x+=dx*best;b.y+=dy*best;damage[target.id]++;if(target.id!==b.owner)this.tanks[b.owner].hits++;this.events.push({type:'hit',id:target.id,owner:b.owner,x:b.x,y:b.y});alive=false;}
+        if(target){b.x+=dx*best;b.y+=dy*best;damage[target.id]++;lastHit[target.id]=b.owner;if(target.id!==b.owner)this.tanks[b.owner].hits++;this.events.push({type:'hit',id:target.id,owner:b.owner,x:b.x,y:b.y});alive=false;}
         else if(wall){b.x+=dx*wall.t+wall.nx*.001;b.y+=dy*wall.t+wall.ny*.001;if(wall.nx)b.vx=-b.vx;if(wall.ny)b.vy=-b.vy;b.bounces++;remain*=1-wall.t;if(b.bounces>r.maxBounces)alive=false;else this.events.push({type:'bounce',x:b.x,y:b.y});}
         else{b.x+=dx;b.y+=dy;remain=0;}
       }
       if(alive)survivors.push(b);
     }
     this.bullets=survivors;
-    this.tanks.forEach((t,i)=>{t.hp=Math.max(0,t.hp-damage[i]);});
-    const [a,b]=this.tanks;
-    if(a.hp===0||b.hp===0||this.roundTick*DT>=r.roundTime-EPS){
-      const winner=a.hp===b.hp?null:a.hp>b.hp?0:1;
+    this.tanks.forEach((t,i)=>{
+      const previous=t.hp;t.hp=Math.max(0,t.hp-damage[i]);
+      if(previous>0&&t.hp===0){const owner=lastHit[i];if(owner!==null&&owner!==i)this.tanks[owner].kills++;this.events.push({type:'elimination',id:i,owner});}
+    });
+    const alive=this.tanks.filter(t=>t.hp>0);
+    if(alive.length<=1||this.roundTick*DT>=r.roundTime-EPS){
+      const hpMax=Math.max(...this.tanks.map(t=>t.hp)),leaders=this.tanks.filter(t=>t.hp===hpMax&&t.hp>0);
+      const winner=leaders.length===1?leaders[0].id:null;
       this.roundWinner=winner;if(winner!==null)this.score[winner]++;
-      const reached = winner!==null&&this.score[winner]>=r.roundsToWin;
+      const reached=winner!==null&&this.score[winner]>=r.roundsToWin;
       this.status=reached||this.round>=r.maxRounds?'matchOver':'roundOver';
-      this.winner=this.status==='matchOver'?(this.score[0]===this.score[1]?null:this.score[0]>this.score[1]?0:1):null;
+      const high=Math.max(...this.score),scoreLeaders=this.score.flatMap((v,i)=>v===high?[i]:[]);
+      this.winner=this.status==='matchOver'&&scoreLeaders.length===1?scoreLeaders[0]:null;
       this.events.push({type:this.status,winner:this.status==='matchOver'?this.winner:winner,roundWinner:winner,score:[...this.score]});
     }
     return this.events;

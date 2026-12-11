@@ -20,7 +20,7 @@ function chooseMovement(s,tx,ty,aggression=1) {
     const d=segmentDist(x,y,v);
     if(d<90)score-=(90-d)*2.4;
   }
-  const enemyD=Math.hypot(x-opponent.x,y-opponent.y);
+  const enemyD=Math.min(...(s.opponents||[opponent]).filter(t=>t.hp>0).map(t=>Math.hypot(x-t.x,y-t.y)));
   if(enemyD<105)score-=(105-enemyD)*.8;
   score+=i===16?-8:0; if(score>best){best=score;out=[Math.cos(a)*m,Math.sin(a)*m];}
  }
@@ -30,7 +30,7 @@ function routeTarget(s) {
  const {self,opponent,map}=s,r=s.rules.tankRadius+5;
  if(lineClear(map,self.x,self.y,opponent.x,opponent.y,r))return opponent;
  const points=[self,opponent];
- for(const w of map.walls)for(const x of [w.x-r,w.x+w.w+r])for(const y of [w.y-r,w.y+w.h+r]){
+ for(const w of [...map.walls].sort((a,b)=>Math.hypot(a.x+a.w/2-self.x,a.y+a.h/2-self.y)-Math.hypot(b.x+b.w/2-self.x,b.y+b.h/2-self.y)).slice(0,14))for(const x of [w.x-r,w.x+w.w+r])for(const y of [w.y-r,w.y+w.h+r]){
   if(canMove(s,x,y))points.push({x,y});
  }
  const n=points.length,cost=Array(n).fill(Infinity),prev=Array(n).fill(-1),seen=new Set();cost[0]=0;
