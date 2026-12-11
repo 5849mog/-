@@ -7,10 +7,21 @@ export function drawMap(ctx,map,{grid=true,spawns=false,preview=false}={}){
  if(spawns)map.spawns.forEach((p,i)=>{ctx.strokeStyle=COLORS[i];ctx.fillStyle=COLORS[i]+'33';ctx.lineWidth=3;ctx.beginPath();ctx.arc(p.x,p.y,20,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle=COLORS[i];ctx.font='bold 15px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(i+1),p.x,p.y);ctx.textBaseline='alphabetic';});
 }
 export function previewMap(canvas,map){canvas.width=360;canvas.height=Math.round(360*map.height/map.width);const ctx=canvas.getContext('2d');ctx.save();ctx.scale(canvas.width/map.width,canvas.height/map.height);drawMap(ctx,map,{spawns:true,grid:false,preview:true});ctx.restore();}
+const backgrounds=new WeakMap();
 export function renderArena(canvas,arena,effects){
- const ctx=canvas.getContext('2d'),{map,tanks,bullets}=arena;
- if(canvas.width!==map.width||canvas.height!==map.height){canvas.width=map.width;canvas.height=map.height;canvas.style.aspectRatio=map.width+'/'+map.height;}
- drawMap(ctx,map);
+ const {map,tanks,bullets}=arena;
+ // Render at display resolution, capped to avoid huge allocations on high-DPI mobile devices.
+ const width=Math.max(320,Math.min(1920,Math.round((canvas.clientWidth||960)*Math.min(globalThis.devicePixelRatio||1,2))));
+ const height=Math.round(width*map.height/map.width);
+ if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+ canvas.style.aspectRatio=map.width+'/'+map.height;
+ const ctx=canvas.getContext('2d'),sx=width/map.width,sy=height/map.height;
+ let cache=backgrounds.get(canvas);
+ if(!cache||cache.map!==map||cache.width!==width||cache.height!==height){
+  const bg=typeof OffscreenCanvas!=='undefined'?new OffscreenCanvas(width,height):document.createElement('canvas');bg.width=width;bg.height=height;
+  const bctx=bg.getContext('2d');bctx.setTransform(sx,0,0,sy,0,0);drawMap(bctx,map);cache={map,width,height,bg};backgrounds.set(canvas,cache);
+ }
+ ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(cache.bg,0,0);ctx.setTransform(sx,0,0,sy,0,0);
  for(const t of tanks){
   const col=COLORS[t.id];ctx.save();ctx.translate(t.x,t.y);ctx.globalAlpha=t.hp>0?1:.22;ctx.rotate(t.heading);
   ctx.fillStyle='#0b151b';ctx.fillRect(-20,-17,40,10);ctx.fillRect(-20,7,40,10);ctx.fillStyle=col;ctx.fillRect(-15,-11,30,22);ctx.fillStyle='#121e27';ctx.fillRect(-12,-7,14,14);ctx.fillStyle=col;ctx.fillRect(7,-6,5,12);

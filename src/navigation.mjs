@@ -97,3 +97,23 @@ export function routeWaypoint(map,start,target,r){
  for(let i=path.length-1;i>=0;i--)if(dist(start,path[i])>2&&travelClear(map,start,path[i],clearance))return path[i];
  return path[0]||goal;
 }
+/** Conservative connectivity diagnostic for spawn points, not a hard validity rule.
+ * Grid resolution may miss extremely thin but physically passable corridors. */
+export function analyzeConnectivity(map,r=17){
+ const g=getGrid(map,r),groups=[],seen=new Uint8Array(g.nodes.length);
+ const starts=map.spawns.map(p=>connectors(map,g,p,r-.025));
+ const assigned=new Set();
+ for(let i=0;i<starts.length;i++){
+  if(assigned.has(i))continue;
+  seen.fill(0);const queue=[];
+  for(const [j] of starts[i])if(!seen[j]){seen[j]=1;queue.push(j);}
+  for(let at=0;at<queue.length;at++)for(const [j] of links(map,g,queue[at],r))if(!seen[j]){seen[j]=1;queue.push(j);}
+  const group=[i];assigned.add(i);
+  for(let j=i+1;j<starts.length;j++){
+    if(assigned.has(j))continue;
+    if(starts[j].some(([k])=>seen[k])||travelClear(map,map.spawns[i],map.spawns[j],r-.025)){group.push(j);assigned.add(j);}
+  }
+  groups.push(group);
+ }
+ return {connected:groups.length===1,groups:groups.map(a=>a.map(x=>x+1))};
+}

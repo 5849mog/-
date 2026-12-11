@@ -1,49 +1,95 @@
 import {EMPTY_ACTION,normalizeAction} from './engine.mjs';
 import {getAction} from './bots.mjs';
-export const DEFAULT_SOURCE = `// API v1: x right, y down, angles in radians.
-function decide(state) {
-  const {self, opponent, bullets, map, rules} = state;
-  const dx = opponent.x - self.x;
-  const dy = opponent.y - self.y;
-  const angle = Math.atan2(dy, dx);
-  // Orbit the opponent and aim independently.
-  return {
-    moveX: Math.cos(angle + Math.PI / 3),
-    moveY: Math.sin(angle + Math.PI / 3),
-    aim: angle,
-    fire: true
-  };
+export const DECISION_TICKS=6;
+export const DECISION_TIMEOUT=150;
+export const DEFAULT_SOURCE = `function decide(state) {
+  const {self, opponent} = state;
+  const angle = Math.atan2(opponent.y-self.y, opponent.x-self.x);
+  return {moveX:Math.cos(angle),moveY:Math.sin(angle),aim:angle,fire:true};
 }`;
+/** One worker per custom seat. Every request resolves, including timeout and cancellation. */
 export class BotController {
-  constructor(kind,source,onError=()=>{}){
-    this.kind=kind;this.source=source;this.onError=onError;this.action={...EMPTY_ACTION};
-    this.ready=kind!=='custom';this.failed=false;this.pending=false;this.lastTick=-60;this.request=0;
-    if(kind==='custom')this.init();
+  constructor(kind,source,onError=()=>{},{workerFactory=()=>new Worker(new URL('./bot-worker.js',import.meta.url)),timeout=DECISION_TIMEOUT}={}){
+    this.kind=kind;this.source=source;this.onError=onError;this.timeout=timeout;
+    this.ready=kind!=='custom';this.failed=false;this.disposed=false;this.request=0;this.pending=null;this.lastElapsed=0;this.maxElapsed=0;this.decisions=0;
+    this.whenReady=new Promise(resolve=>{this.resolveReady=resolve;});
+    if(kind!=='custom')this.resolveReady(true);else this.init(workerFactory);
   }
-  init(){
+  init(factory){
     try{
-      this.worker=new Worker(new URL('./bot-worker.js',import.meta.url));
+      this.worker=factory();
       this.worker.onmessage=({data})=>{
-        if(data.type==='ready'){clearTimeout(this.timer);this.ready=true;}
-        else if(data.type==='action'&&data.requestId===this.request){clearTimeout(this.timer);this.pending=false;this.action=normalizeAction(data.action);}
-        else if(data.type==='error')this.fail(data.message);
+        if(this.disposed||this.failed||!data||typeof data!=='object')return;
+        if(data.type==='ready'&&!this.ready){clearTimeout(this.timer);this.ready=true;this.resolveReady(true);}
+        else if(data.type==='action'&&this.pending&&data.requestId===this.pending.id){
+          const value=data.action;
+          if(!value||typeof value!=='object'||Array.isArray(value))return this.fail('decide 必须返回动作对象');
+          this.settle(normalizeAction(value));
+        }else if(data.type==='error'&&(!this.ready||this.pending&&data.requestId===this.pending.id))this.fail(String(data.message||'算法错误'));
       };
       this.worker.onerror=e=>this.fail(e.message||'Worker error');
-      this.worker.postMessage({type:'init',source:this.source});this.timer=setTimeout(()=>this.fail('初始化超时'),1200);
+      this.worker.onmessageerror=()=>this.fail('Worker 消息无法解析');
+      this.worker.postMessage({type:'init',source:this.source});
+      if(!this.ready&&!this.failed)this.timer=setTimeout(()=>this.fail('初始化超时'),1200);
     }catch(e){this.fail(e.message);}
   }
-  fail(message){if(this.failed)return;this.failed=true;this.ready=false;this.action={...EMPTY_ACTION};this.dispose();this.onError(message);}
-  decide(state){
-    if(this.failed)return EMPTY_ACTION;
-    if(this.kind!=='custom'){
-      if(state.tick-this.lastTick>=6){this.action=getAction(this.kind,state);this.lastTick=state.tick;}return this.action;
-    }
-    if(this.ready&&!this.pending&&state.tick-this.lastTick>=6){
-      this.pending=true;this.lastTick=state.tick;
-      this.worker.postMessage({type:'decide',requestId:++this.request,state});
-      this.timer=setTimeout(()=>this.fail('单次决策超过 150ms，已停止该算法'),150);
-    }
-    return this.action;
+  settle(action){
+    clearTimeout(this.timer);
+    if(!this.pending)return;
+    const p=this.pending;this.pending=null;
+    this.lastElapsed=performance.now()-p.started;this.maxElapsed=Math.max(this.maxElapsed,this.lastElapsed);this.decisions++;
+    p.resolve(action);
   }
-  dispose(){clearTimeout(this.timer);this.worker?.terminate();this.worker=null;this.pending=false;}
+  fail(message){
+    if(this.failed||this.disposed)return;
+    this.failed=true;this.ready=false;this.resolveReady(false);
+    this.settle(EMPTY_ACTION);this.worker?.terminate();this.worker=null;clearTimeout(this.timer);
+    this.onError(String(message).slice(0,300));
+  }
+  requestDecision(state){
+    if(this.failed||this.disposed)return EMPTY_ACTION;
+    if(this.kind!=='custom'){
+      const start=performance.now();
+      try{const action=getAction(this.kind,state);this.lastElapsed=performance.now()-start;this.maxElapsed=Math.max(this.maxElapsed,this.lastElapsed);this.decisions++;return action;}
+      catch(error){this.fail(error.message);return EMPTY_ACTION;}
+    }
+    if(!this.ready)return this.whenReady.then(ok=>ok?this.requestDecision(state):EMPTY_ACTION);
+    if(this.pending)return this.pending.promise;
+    const id=++this.request;
+    let resolve;const promise=new Promise(r=>resolve=r);
+    this.pending={id,resolve,promise,started:performance.now()};
+    try{
+      this.worker.postMessage({type:'decide',requestId:id,state});
+      if(this.pending)this.timer=setTimeout(()=>this.fail('单次决策超过 '+this.timeout+'ms，已停止该算法'),this.timeout);
+    }catch(error){this.fail(error.message);}
+    return promise;
+  }
+  dispose(){if(this.disposed)return;this.disposed=true;this.ready=false;this.resolveReady(false);this.settle(EMPTY_ACTION);this.worker?.terminate();this.worker=null;clearTimeout(this.timer);}
+}
+/**
+ * Same simulation-tick barrier for all AI seats. A slow worker can slow down
+ * real-time playback, but never causes skipped decisions or stale commands.
+ */
+export class DecisionGate {
+  constructor(controllers,{decisionTicks=DECISION_TICKS}={}){this.controllers=controllers;this.decisionTicks=decisionTicks;this.generation=0;this.key=null;this.actions=[];this.waiting=0;}
+  reset(){this.generation++;this.key=null;this.actions=[];this.waiting=0;}
+  poll(arena){
+    const key=arena.round+':'+Math.floor(arena.roundTick/this.decisionTicks);
+    if(this.key!==key){
+      this.key=key;const generation=++this.generation;this.waiting=0;this.actions=this.controllers.map(()=>EMPTY_ACTION);
+      for(let i=0;i<this.controllers.length;i++){
+        const controller=this.controllers[i];
+        if(!controller||arena.tanks[i].hp<=0)continue;
+        try{
+          const result=controller.requestDecision(arena.snapshot(i));
+          if(result&&typeof result.then==='function'){
+            this.waiting++;
+            const complete=value=>{if(this.generation!==generation)return;this.actions[i]=normalizeAction(value);this.waiting--;};
+            Promise.resolve(result).then(complete,()=>complete(EMPTY_ACTION));
+          }else this.actions[i]=normalizeAction(result);
+        }catch{this.actions[i]=EMPTY_ACTION;}
+      }
+    }
+    return this.waiting?null:this.actions;
+  }
 }

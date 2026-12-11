@@ -94,10 +94,15 @@ export function lineClear(map,x,y,tx,ty,r=0) {
   return !wallImpact(map,x,y,tx-x,ty-y,r);
 }
 export class Arena {
-  constructor({seed=1,rules={},playerCount=2,map=null}={}) {
+  constructor({seed=1,rules={},playerCount=2,map=null,spawnOffset=0}={}) {
     if(!Number.isInteger(playerCount)||playerCount<2||playerCount>5)throw new RangeError("playerCount must be 2–5");
-    this.playerCount=playerCount;this.fixedMap=map?validateMap(map):null;
+    this.playerCount=playerCount;
+    const offset=Number(spawnOffset);this.spawnOffset=Number.isFinite(offset)?((Math.trunc(offset)%playerCount)+playerCount)%playerCount:0;
     this.rules={...RULES,...rules};
+    for(const key of ['tankRadius','tankSpeed','turnSpeed','bulletRadius','bulletSpeed','fireCooldown','bulletLife','roundTime'])if(!finite(this.rules[key])||this.rules[key]<=0)throw new RangeError('Invalid rule: '+key);
+    for(const key of ['health','maxBulletsPerTank','roundsToWin','maxRounds'])if(!Number.isInteger(this.rules[key])||this.rules[key]<1)throw new RangeError('Invalid rule: '+key);
+    if(!Number.isInteger(this.rules.maxBounces)||this.rules.maxBounces<0)throw new RangeError('Invalid rule: maxBounces');
+    this.fixedMap=map?validateMap(map,{radius:this.rules.tankRadius}):null;
     this.seed=Number(seed)>>>0;
     this.score=Array(playerCount).fill(0);this.round=0;this.tick=0;this.events=[];this.status='running';this.winner=null;
     this.nextBulletId=1;this.startRound();
@@ -109,7 +114,7 @@ export class Arena {
     this.rules.width=this.map.width;this.rules.height=this.map.height;
     // Rotating assignments make all seats visit each active spawn over successive rounds.
     this.tanks=Array.from({length:this.playerCount},(_,id)=>{
-      const slot=(id+this.round-1)%this.playerCount,p=this.map.spawns[slot];
+      const slot=(id+this.round-1+this.spawnOffset)%this.playerCount,p=this.map.spawns[slot];
       const aim=Math.atan2(this.map.height/2-p.y,this.map.width/2-p.x);
       return {id,x:p.x,y:p.y,heading:aim,aim,hp:this.rules.health,cooldown:0,shots:0,hits:0,kills:0};
     });
@@ -172,7 +177,7 @@ export class Arena {
           const hit=rayCircle(b.x,b.y,dx,dy,t.x,t.y,r.tankRadius+r.bulletRadius);
           if(hit!==null&&hit<best){best=hit;target=t;}
         }
-        if(target){b.x+=dx*best;b.y+=dy*best;damage[target.id]++;lastHit[target.id]=b.owner;if(target.id!==b.owner)this.tanks[b.owner].hits++;this.events.push({type:'hit',id:target.id,owner:b.owner,x:b.x,y:b.y});alive=false;}
+        if(target){b.x+=dx*best;b.y+=dy*best;if(damage[target.id]<target.hp){damage[target.id]++;lastHit[target.id]=b.owner;if(target.id!==b.owner)this.tanks[b.owner].hits++;this.events.push({type:'hit',id:target.id,owner:b.owner,x:b.x,y:b.y});}alive=false;}
         else if(wall){b.x+=dx*wall.t+wall.nx*.001;b.y+=dy*wall.t+wall.ny*.001;if(wall.nx)b.vx=-b.vx;if(wall.ny)b.vy=-b.vy;b.bounces++;remain*=1-wall.t;if(b.bounces>r.maxBounces)alive=false;else this.events.push({type:'bounce',x:b.x,y:b.y});}
         else{b.x+=dx;b.y+=dy;remain=0;}
       }

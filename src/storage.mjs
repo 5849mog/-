@@ -2,20 +2,25 @@ import {validateMap} from './maps.mjs';
 export const STORAGE_KEY='ricochet-lab-v2';
 const CAP={algorithms:100,maps:80,history:100};
 const clean=(v,n)=>String(v??'').trim().slice(0,n);
+const count=v=>Number.isFinite(Number(v))?Math.max(0,Math.min(1e9,Math.trunc(Number(v)))):0;
+const timestamp=v=>Number.isFinite(Number(v))&&Number(v)>0&&Number(v)<=8640000000000000?Number(v):Date.now();
 const uuid=()=>globalThis.crypto?.randomUUID?.()??(Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));
 function algorithm(input){
  const name=clean(input.name,60),source=String(input.source??'');
  if(!name)throw new Error('请输入算法名称');
  if(!source.trim()||source.length>262144)throw new Error('算法代码不能为空或超过 256 KB');
- return {id:clean(input.id,100)||uuid(),name,author:clean(input.author,60),description:clean(input.description,500),source,tags:clean(input.tags,150),favorite:input.favorite===true,created:Number(input.created)||Date.now(),updated:Number(input.updated)||Date.now(),games:Math.max(0,Number(input.games)||0),wins:Math.max(0,Number(input.wins)||0)};
+ return {id:clean(input.id,100)||uuid(),name,author:clean(input.author,60),description:clean(input.description,500),source,tags:clean(input.tags,150),favorite:input.favorite===true,created:timestamp(input.created),updated:timestamp(input.updated),games:count(input.games),wins:Math.min(count(input.wins),count(input.games))};
 }
 function mapRecord(input){
  const map=validateMap(input.map??input);
- return {id:clean(input.id,100)||uuid(),name:map.name,map,description:clean(input.description,500),favorite:input.favorite===true,created:Number(input.created)||Date.now(),updated:Number(input.updated)||Date.now()};
+ return {id:clean(input.id,100)||uuid(),name:map.name,map,description:clean(input.description,500),favorite:input.favorite===true,created:timestamp(input.created),updated:timestamp(input.updated)};
 }
 function validHistory(input){
  if(!input||!Array.isArray(input.seats)||input.seats.length<2||input.seats.length>5||!Array.isArray(input.score)||input.score.length!==input.seats.length)return null;
- return {id:clean(input.id,100)||uuid(),date:Number(input.date)||Date.now(),map:clean(input.map,60),winner:Number.isInteger(input.winner)&&input.winner>=0&&input.winner<input.seats.length?input.winner:null,score:input.score.map(v=>Math.max(0,Number(v)||0)),seats:input.seats.map(s=>({key:clean(s?.key,120),name:clean(s?.name,60)}))};
+ const n=input.seats.length,validWinner=v=>Number.isInteger(v)&&v>=0&&v<n?v:null;
+ const vec=v=>Array.isArray(v)&&v.length===n?v.map(count):Array(n).fill(0);
+ const rounds=Array.isArray(input.rounds)?input.rounds.slice(0,15).filter(r=>r&&typeof r==='object').map(r=>({round:count(r.round),seed:Number(r.seed)>>>0,winner:validWinner(r.winner),ticks:count(r.ticks),hp:vec(r.hp),shots:vec(r.shots),hits:vec(r.hits),kills:vec(r.kills)})):[];
+ return {id:clean(input.id,100)||uuid(),date:timestamp(input.date),map:clean(input.map,60),mapKey:clean(input.mapKey,120),seed:input.seed===undefined||input.seed===null?null:Number(input.seed)>>>0,spawnOffset:count(input.spawnOffset)%n,roundTime:count(input.roundTime),roundsToWin:count(input.roundsToWin),ticks:count(input.ticks),rounds,winner:validWinner(input.winner),score:vec(input.score),seats:input.seats.map(s=>({key:clean(s?.key,120),name:clean(s?.name,60)}))};
 }
 function sanitize(raw){
  const extract=(list,fn,cap)=>{const map=new Map();if(Array.isArray(list))for(const v of list.slice(0,cap)){try{const row=fn(v);if(row)map.set(row.id,row);}catch{}}return [...map.values()];};
@@ -33,7 +38,7 @@ export class Library {
  favorite(kind,id){const row=this.data[kind].find(a=>a.id===id);if(!row)return;this.commit({...this.data,[kind]:this.data[kind].map(a=>a.id===id?{...a,favorite:!a.favorite}:a)});}
  settings(settings){this.commit({...this.data,settings});}
  recordMatch(input){
-  const row=validHistory({...input,date:Date.now()});if(!row)throw new Error('无效对局记录');
+  const row=validHistory({...input,date:Date.now()});if(!row)throw new Error('无效对局记录');if(this.data.history.some(h=>h.id===row.id))return;
   const algorithms=this.data.algorithms.map(a=>{
    const count=row.seats.filter(s=>s.key==='custom:'+a.id).length,win=row.winner!==null&&row.seats[row.winner].key==='custom:'+a.id?1:0;
    return {...a,games:a.games+count,wins:a.wins+win};
@@ -44,7 +49,7 @@ export class Library {
  import(raw){
    if(!raw||raw.version!==2||!Array.isArray(raw.algorithms)||!Array.isArray(raw.maps))throw new Error('不支持的备份格式');
    const imported=sanitize(raw),merge=(a,b,max)=>[...a,...b.filter(v=>!a.some(x=>x.id===v.id))].slice(0,max);
-   this.commit({...this.data,algorithms:merge(this.data.algorithms,imported.algorithms,CAP.algorithms),maps:merge(this.data.maps,imported.maps,CAP.maps),history:merge(this.data.history,imported.history,CAP.history)});
+   this.commit({...this.data,algorithms:merge(this.data.algorithms,imported.algorithms,CAP.algorithms),maps:merge(this.data.maps,imported.maps,CAP.maps),history:merge(this.data.history,imported.history,Infinity).sort((a,b)=>b.date-a.date).slice(0,CAP.history)});
    return {algorithms:imported.algorithms.length,maps:imported.maps.length};
  }
 }

@@ -1,4 +1,4 @@
-/* Custom algorithms execute off the UI thread. Not a security sandbox. */
+/* Custom algorithms run off the UI thread. This is NOT a security sandbox. */
 let decide=null;
 self.onmessage=({data})=>{
   const {type,requestId}=data;
@@ -11,7 +11,13 @@ self.onmessage=({data})=>{
       if(!decide)throw new Error('算法未初始化');
       const result=decide(data.state);
       if(result&&typeof result.then==='function')throw new Error('decide 必须同步返回');
-      self.postMessage({type:'action',requestId,action:result});
+      if(!result||typeof result!=='object'||Array.isArray(result))throw new Error('decide 必须返回动作对象');
+      // Transfer only the four primitive action fields, not arbitrary objects.
+      const finite=v=>typeof v==='number'&&Number.isFinite(v);
+      const clamp=v=>Math.max(-1,Math.min(1,v));
+      let x=finite(result.moveX)?clamp(result.moveX):0,y=finite(result.moveY)?clamp(result.moveY):0;
+      const length=Math.hypot(x,y);if(length>1){x/=length;y/=length;}
+      self.postMessage({type:'action',requestId,action:{moveX:x,moveY:y,aim:finite(result.aim)?Math.atan2(Math.sin(result.aim),Math.cos(result.aim)):null,fire:result.fire===true}});
     }
-  }catch(error){self.postMessage({type:'error',requestId,message:String(error.message||error).slice(0,300)});}
+  }catch(error){self.postMessage({type:'error',requestId,message:String(error?.message||error).slice(0,300)});}
 };
