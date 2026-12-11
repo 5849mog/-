@@ -1,0 +1,182 @@
+/**
+ * Ricochet Lab — deterministic, DOM-independent simulation.
+ * Coordinate system: +x right, +y down; angles in radians, clockwise.
+ */
+export const VERSION = 1;
+export const DT = 1 / 60;
+export const RULES = Object.freeze({
+  width: 960, height: 600, tankRadius: 17, tankSpeed: 152,
+  turnSpeed: 8, bulletRadius: 3, bulletSpeed: 345, fireCooldown: .48,
+  health: 3, maxBounces: 7, bulletLife: 6, roundTime: 95,
+  maxBulletsPerTank: 6, roundsToWin: 3, maxRounds: 15
+});
+export const EMPTY_ACTION = Object.freeze({moveX:0,moveY:0,aim:null,fire:false});
+const EPS = 1e-6;
+const clamp = (n,a,b)=>Math.max(a,Math.min(b,n));
+const finite = n=>typeof n==='number' && Number.isFinite(n);
+export const angleDiff = (a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
+export function normalizeAction(raw) {
+  if (!raw || typeof raw !== 'object') return {...EMPTY_ACTION};
+  let x=finite(raw.moveX)?clamp(raw.moveX,-1,1):0, y=finite(raw.moveY)?clamp(raw.moveY,-1,1):0;
+  const len=Math.hypot(x,y); if(len>1){x/=len;y/=len;}
+  return {moveX:x,moveY:y,aim:finite(raw.aim)?Math.atan2(Math.sin(raw.aim),Math.cos(raw.aim)):null,fire:raw.fire===true};
+}
+export function rng(seed=1) {
+  let s=(Number(seed)>>>0)||1;
+  return ()=>{s^=s<<13;s^=s>>>17;s^=s<<5;return (s>>>0)/4294967296;};
+}
+export function createMap(seed=1) {
+  const random=rng(seed), variant=Math.floor(random()*3);
+  const walls=[
+    {x:220,y:110,w:34,h:150},{x:706,y:340,w:34,h:150},
+    {x:220,y:368,w:136,h:30},{x:604,y:202,w:136,h:30},
+    {x:461,y:252,w:38,h:96}
+  ];
+  if(variant===0) walls.push({x:390,y:70,w:180,h:28},{x:390,y:502,w:180,h:28});
+  if(variant===1) walls.push({x:110,y:280,w:126,h:28},{x:724,y:292,w:126,h:28});
+  if(variant===2) walls.push({x:365,y:120,w:30,h:90},{x:565,y:390,w:30,h:90});
+  return {width:RULES.width,height:RULES.height,walls,seed:Number(seed)>>>0,variant};
+}
+export function circleRect(x,y,r,rect) {
+  const dx=x-clamp(x,rect.x,rect.x+rect.w),dy=y-clamp(y,rect.y,rect.y+rect.h);
+  return dx*dx+dy*dy<r*r-EPS;
+}
+function blocked(map,x,y,r) {
+  return x<r||y<r||x>map.width-r||y>map.height-r||map.walls.some(w=>circleRect(x,y,r,w));
+}
+// Ray vs expanded axis-aligned rectangle, returning impact time in [0,1].
+function rayBox(x,y,dx,dy,rect,r=0) {
+  const mins=[rect.x-r,rect.y-r],maxs=[rect.x+rect.w+r,rect.y+rect.h+r];
+  const p=[x,y],d=[dx,dy];let enter=-Infinity,exit=Infinity,nx=0,ny=0;
+  for(let axis=0;axis<2;axis++){
+    if(Math.abs(d[axis])<EPS){if(p[axis]<mins[axis]||p[axis]>maxs[axis])return null;continue;}
+    let a=(mins[axis]-p[axis])/d[axis],b=(maxs[axis]-p[axis])/d[axis],n=-Math.sign(d[axis]);
+    if(a>b)[a,b]=[b,a];
+    if(a>enter+EPS){enter=a;nx=axis===0?n:0;ny=axis===1?n:0;}
+    else if(Math.abs(a-enter)<EPS){if(axis===0)nx=n;else ny=n;}
+    exit=Math.min(exit,b);if(enter>exit)return null;
+  }
+  if(enter<-EPS||enter>1||exit<0)return null;
+  if(dx*nx+dy*ny>=0)return null;
+  return {t:Math.max(0,enter),nx,ny};
+}
+function wallImpact(map,x,y,dx,dy,r) {
+  let best=null;
+  const take=h=>{if(h&&h.t>=-EPS&&h.t<=1&&(!best||h.t<best.t))best=h;};
+  if(dx<0)take({t:(r-x)/dx,nx:1,ny:0});
+  if(dx>0)take({t:(map.width-r-x)/dx,nx:-1,ny:0});
+  if(dy<0)take({t:(r-y)/dy,nx:0,ny:1});
+  if(dy>0)take({t:(map.height-r-y)/dy,nx:0,ny:-1});
+  for(const wall of map.walls)take(rayBox(x,y,dx,dy,wall,r));
+  return best;
+}
+function rayCircle(x,y,dx,dy,cx,cy,r) {
+  const ox=x-cx,oy=y-cy,a=dx*dx+dy*dy,c=ox*ox+oy*oy-r*r;
+  if(c<=0)return 0;if(a<EPS)return null;
+  const b=ox*dx+oy*dy,disc=b*b-a*c;if(disc<0)return null;
+  const t=(-b-Math.sqrt(disc))/a;return t>=0&&t<=1?t:null;
+}
+export function traceShot(map,x,y,angle,{distance=1200,bounces=3,radius=RULES.bulletRadius}={}) {
+  let vx=Math.cos(angle),vy=Math.sin(angle),left=distance;
+  const segments=[];
+  for(let i=0;i<=bounces&&left>EPS;i++){
+    const h=wallImpact(map,x,y,vx*left,vy*left,radius);
+    const t=h?h.t:1,sx=x+vx*left*t,sy=y+vy*left*t;
+    segments.push({x1:x,y1:y,x2:sx,y2:sy});left*=1-t;
+    if(!h)break;
+    if(h.nx)vx=-vx;if(h.ny)vy=-vy;
+    x=sx+h.nx*.001;y=sy+h.ny*.001;
+  }
+  return segments;
+}
+export function lineClear(map,x,y,tx,ty,r=0) {
+  return !wallImpact(map,x,y,tx-x,ty-y,r);
+}
+export class Arena {
+  constructor({seed=1,rules={}}={}) {
+    this.rules={...RULES,...rules};
+    this.seed=Number(seed)>>>0;
+    this.score=[0,0];this.round=0;this.tick=0;this.events=[];this.status='running';this.winner=null;
+    this.nextBulletId=1;this.startRound();
+  }
+  startRound(){
+    this.round++;this.map=createMap((this.seed+Math.imul(this.round-1,2654435761))>>>0);
+    const side=(this.round%2===1)?1:-1;
+    this.tanks=[0,1].map(id=>{
+      const left=(id===0)===(side===1);
+      return {id,x:left?82:878,y:left?100:500,heading:left?0:Math.PI,aim:left?0:Math.PI,hp:this.rules.health,cooldown:0,shots:0,hits:0};
+    });
+    this.bullets=[];this.roundTick=0;this.status='running';this.roundWinner=null;
+    this.events=[{type:'round',round:this.round}]; 
+  }
+  nextRound(){if(this.status==='roundOver')this.startRound();}
+  snapshot(id){
+    const copy=t=>({...t,radius:this.rules.tankRadius});
+    return {apiVersion:VERSION,tick:this.tick,roundTick:this.roundTick,dt:DT,round:this.round,
+      timeLeft:Math.max(0,this.rules.roundTime-this.roundTick*DT),seed:this.map.seed,
+      map:{width:this.map.width,height:this.map.height,walls:this.map.walls.map(w=>({...w}))},
+      rules:{...this.rules},self:copy(this.tanks[id]),opponent:copy(this.tanks[1-id]),
+      tanks:this.tanks.map(copy),bullets:this.bullets.map(b=>({...b})),score:[...this.score]};
+  }
+  step(actions=[EMPTY_ACTION,EMPTY_ACTION]){
+    if(this.status!=='running')return [];
+    this.events=[];this.tick++;this.roundTick++;
+    const r=this.rules,commands=[normalizeAction(actions[0]),normalizeAction(actions[1])];
+    // Resolve axis sweeps in alternating order to avoid persistent side priority.
+    const order=this.tick%2?[0,1]:[1,0];
+    for(const id of order){
+      const t=this.tanks[id],other=this.tanks[1-id],a=commands[id];if(t.hp<=0)continue;
+      t.cooldown=Math.max(0,t.cooldown-DT);
+      const moving=Math.hypot(a.moveX,a.moveY)>.03;
+      if(moving){
+        const target=Math.atan2(a.moveY,a.moveX);
+        t.heading+=clamp(angleDiff(target,t.heading),-r.turnSpeed*DT,r.turnSpeed*DT);
+      }
+      const can=(x,y)=>!blocked(this.map,x,y,r.tankRadius)&&Math.hypot(x-other.x,y-other.y)>=r.tankRadius*2-EPS;
+      const dx=a.moveX*r.tankSpeed*DT,dy=a.moveY*r.tankSpeed*DT;
+      if(can(t.x+dx,t.y))t.x+=dx;
+      if(can(t.x,t.y+dy))t.y+=dy;
+      if(a.aim!==null)t.aim=a.aim;else if(moving)t.aim=t.heading;
+    }
+    for(const id of order){
+      const t=this.tanks[id],a=commands[id];if(t.hp<=0||!a.fire||t.cooldown>EPS)continue;
+      if(this.bullets.filter(b=>b.owner===id).length>=r.maxBulletsPerTank)continue;
+      const muzzle=r.tankRadius+r.bulletRadius+8,ux=Math.cos(t.aim),uy=Math.sin(t.aim);
+      // Do not spawn a projectile inside/across a wall.
+      if(wallImpact(this.map,t.x,t.y,ux*muzzle,uy*muzzle,r.bulletRadius))continue;
+      this.bullets.push({id:this.nextBulletId++,owner:id,x:t.x+ux*muzzle,y:t.y+uy*muzzle,vx:ux*r.bulletSpeed,vy:uy*r.bulletSpeed,bounces:0,life:r.bulletLife});
+      t.cooldown=r.fireCooldown;t.shots++;this.events.push({type:'shot',id});
+    }
+    const survivors=[],damage=[0,0];
+    for(const b of this.bullets){
+      b.life-=DT;if(b.life<=0)continue;
+      let remain=DT,alive=true;
+      for(let k=0;k<5&&remain>EPS&&alive;k++){
+        const dx=b.vx*remain,dy=b.vy*remain;
+        const wall=wallImpact(this.map,b.x,b.y,dx,dy,r.bulletRadius);
+        let best=wall?wall.t:1+EPS,target=null;
+        for(const t of this.tanks){
+          if(t.hp<=0||(t.id===b.owner&&b.bounces===0))continue;
+          const hit=rayCircle(b.x,b.y,dx,dy,t.x,t.y,r.tankRadius+r.bulletRadius);
+          if(hit!==null&&hit<best){best=hit;target=t;}
+        }
+        if(target){b.x+=dx*best;b.y+=dy*best;damage[target.id]++;if(target.id!==b.owner)this.tanks[b.owner].hits++;this.events.push({type:'hit',id:target.id,owner:b.owner,x:b.x,y:b.y});alive=false;}
+        else if(wall){b.x+=dx*wall.t+wall.nx*.001;b.y+=dy*wall.t+wall.ny*.001;if(wall.nx)b.vx=-b.vx;if(wall.ny)b.vy=-b.vy;b.bounces++;remain*=1-wall.t;if(b.bounces>r.maxBounces)alive=false;else this.events.push({type:'bounce',x:b.x,y:b.y});}
+        else{b.x+=dx;b.y+=dy;remain=0;}
+      }
+      if(alive)survivors.push(b);
+    }
+    this.bullets=survivors;
+    this.tanks.forEach((t,i)=>{t.hp=Math.max(0,t.hp-damage[i]);});
+    const [a,b]=this.tanks;
+    if(a.hp===0||b.hp===0||this.roundTick*DT>=r.roundTime-EPS){
+      const winner=a.hp===b.hp?null:a.hp>b.hp?0:1;
+      this.roundWinner=winner;if(winner!==null)this.score[winner]++;
+      const reached = winner!==null&&this.score[winner]>=r.roundsToWin;
+      this.status=reached||this.round>=r.maxRounds?'matchOver':'roundOver';
+      this.winner=this.status==='matchOver'?(this.score[0]===this.score[1]?null:this.score[0]>this.score[1]?0:1):null;
+      this.events.push({type:this.status,winner:this.status==='matchOver'?this.winner:winner,roundWinner:winner,score:[...this.score]});
+    }
+    return this.events;
+  }
+}
