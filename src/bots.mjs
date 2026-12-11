@@ -1,72 +1,99 @@
-import {lineClear,traceShot,circleRect,normalizeAction} from './engine.mjs';
+import {lineClear,traceShot,normalizeAction} from './engine.mjs';
+import {pointFree,travelClear,routeWaypoint} from './navigation.mjs';
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const unit=(x,y)=>{const d=Math.hypot(x,y)||1;return [x/d,y/d];};
-const segmentDist=(x,y,s)=>{const dx=s.x2-s.x1,dy=s.y2-s.y1,t=Math.max(0,Math.min(1,((x-s.x1)*dx+(y-s.y1)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(x-s.x1-t*dx,y-s.y1-t*dy);};
-function canMove(s,x,y) {
- const r=s.rules.tankRadius+2;
- return x>=r&&y>=r&&x<=s.map.width-r&&y<=s.map.height-r&&!s.map.walls.some(w=>circleRect(x,y,r,w));
+const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+const segmentDist=(x,y,s)=>{const dx=s.x2-s.x1,dy=s.y2-s.y1,t=clamp(((x-s.x1)*dx+(y-s.y1)*dy)/(dx*dx+dy*dy||1),0,1);return Math.hypot(x-s.x1-t*dx,y-s.y1-t*dy);};
+const opponents=s=>(s.opponents||[s.opponent]).filter(t=>t&&t.hp>0);
+function expectedBulletRisk(s,x,y){
+ // Estimate closest approach using relative position and velocity over the short steering horizon.
+ let risk=0;const self=s.self,dt=.3,tx=(x-self.x)/dt,ty=(y-self.y)/dt;
+ for(const b of s.bullets){
+  if(b.owner===self.id&&b.bounces===0)continue;
+  // Ignore distant bullets and estimate near-term relative motion.
+  const dx=b.x-self.x,dy=b.y-self.y;
+  if(Math.hypot(dx,dy)>s.rules.bulletSpeed*.5+80)continue;
+  const vx=b.vx-tx,vy=b.vy-ty,t=clamp(-(dx*vx+dy*vy)/(vx*vx+vy*vy||1),0,dt);
+  const d=Math.hypot(dx+vx*t,dy+vy*t);
+  if(d<50)risk+=(50-d)*2.5;
+ }
+ return risk;
 }
-// Evaluate nearby routes and avoid projected bullets.
-function chooseMovement(s,tx,ty,aggression=1) {
- const {self,opponent}=s;let best=-Infinity,out=[0,0];
- const start=dist(self,{x:tx,y:ty});
- for(let i=0;i<=16;i++){
-  const a=i*Math.PI/8,m=i===16?0:1,x=self.x+Math.cos(a)*55*m,y=self.y+Math.sin(a)*55*m;
-  if(!canMove(s,x,y)||!lineClear(s.map,self.x,self.y,x,y,s.rules.tankRadius))continue;
-  let score=(start-Math.hypot(x-tx,y-ty))*aggression;
-  for(const b of s.bullets){
-    if(b.owner===self.id&&b.bounces===0)continue;
-    const v={x1:b.x,y1:b.y,x2:b.x+b.vx*.4,y2:b.y+b.vy*.4};
-    const d=segmentDist(x,y,v);
-    if(d<90)score-=(90-d)*2.4;
-  }
-  const enemyD=Math.min(...(s.opponents||[opponent]).filter(t=>t.hp>0).map(t=>Math.hypot(x-t.x,y-t.y)));
-  if(enemyD<105)score-=(105-enemyD)*.8;
-  score+=i===16?-8:0; if(score>best){best=score;out=[Math.cos(a)*m,Math.sin(a)*m];}
+/**
+ * Short, variable-length steering. An exact waypoint vector is considered first;
+ * close waypoints scale down speed instead of overshooting a corner by 55 units.
+ */
+function steer(s,target,aggression=1){
+ const self=s.self,map=s.map,r=s.rules.tankRadius,near=opponents(s),range=s.rules.tankSpeed*.1;
+ const start=dist(self,target),a0=Math.atan2(target.y-self.y,target.x-self.x);
+ const maxStep=Math.max(1,Math.min(range,start)),baseSpeed=maxStep/range;
+ let best=-Infinity,out=[0,0];
+ const offsets=[0,...Array.from({length:12},(_,i)=>(i+1)*Math.PI/12).flatMap(v=>[v,-v])];
+ const candidates=[];
+ if(start>1)for(const angle of offsets)for(const speed of [baseSpeed,Math.min(baseSpeed,.6),Math.min(baseSpeed,.3)])candidates.push({x:Math.cos(a0+angle)*speed,y:Math.sin(a0+angle)*speed});
+ candidates.push({x:0,y:0});
+ for(const move of candidates){
+  const next={x:self.x+move.x*range,y:self.y+move.y*range},m=Math.hypot(move.x,move.y);
+  if(!travelClear(map,self,next,Math.max(0,r-.025)))continue;
+  // Test the engine's axis-separated movement and avoid dead ends that are only legal diagonally.
+  const mid={x:next.x,y:self.y};if(!pointFree(map,mid,r-.025))continue;
+  if(near.some(t=>dist(next,t)<2*r+.1&&dist(next,t)<dist(self,t)-.1))continue;
+  const progress=start-dist(next,target);
+  let score=progress*aggression*2.5-expectedBulletRisk(s,next.x,next.y);
+  // A real route takes priority over waiting, but evasion can still briefly stand still.
+  if(start>30)score+=m*2.5;
+  if(start>90&&m<.01)score-=5;
+  const enemyD=Math.min(...near.map(t=>dist(t,next)));if(enemyD<70)score-=(70-enemyD)*.3;
+  // Prefer forward motion when scores are tied; slight deterministic left/right bias breaks symmetry.
+  score+=m*.03+(Math.sin(s.self.id*2.1+s.round*.37)*move.y)*.015;
+  if(score>best+1e-8){best=score;out=[move.x,move.y];}
  }
  return out;
 }
-function routeTarget(s) {
- const {self,opponent,map}=s,r=s.rules.tankRadius+5;
- if(lineClear(map,self.x,self.y,opponent.x,opponent.y,r))return opponent;
- const points=[self,opponent];
- for(const w of [...map.walls].sort((a,b)=>Math.hypot(a.x+a.w/2-self.x,a.y+a.h/2-self.y)-Math.hypot(b.x+b.w/2-self.x,b.y+b.h/2-self.y)).slice(0,14))for(const x of [w.x-r,w.x+w.w+r])for(const y of [w.y-r,w.y+w.h+r]){
-  if(canMove(s,x,y))points.push({x,y});
+function targetFor(s){return s.opponent?.hp>0?s.opponent:opponents(s)[0];}
+function retreatTarget(s,opponent){
+ const {self,map,rules}=s,r=rules.tankRadius;
+ const [ux,uy]=unit(self.x-opponent.x,self.y-opponent.y),a=Math.atan2(uy,ux);
+ let best=null;
+ // Retreat or flank only toward a legal point; never request a point outside the arena.
+ for(let i=0;i<16;i++){
+  const ang=a+i*Math.PI/8,p={x:clamp(self.x+Math.cos(ang)*180,r+2,map.width-r-2),y:clamp(self.y+Math.sin(ang)*180,r+2,map.height-r-2)};
+  if(!pointFree(map,p,r+1))continue;
+  const separation=Math.min(...opponents(s).map(t=>dist(p,t))),clear=travelClear(map,self,p,r-.025);
+  const value=separation+(clear?55:-25)-Math.abs(Math.atan2(Math.sin(ang-a),Math.cos(ang-a)))*8;
+  if(!best||value>best.value)best={...p,value};
  }
- const n=points.length,cost=Array(n).fill(Infinity),prev=Array(n).fill(-1),seen=new Set();cost[0]=0;
- for(let step=0;step<n;step++){
-   let k=-1;for(let i=0;i<n;i++)if(!seen.has(i)&&(k<0||cost[i]<cost[k]))k=i;
-   if(k<0||cost[k]===Infinity||k===1)break;seen.add(k);
-   for(let j=1;j<n;j++)if(!seen.has(j)&&lineClear(map,points[k].x,points[k].y,points[j].x,points[j].y,r-1)){
-     const v=cost[k]+dist(points[k],points[j]);if(v<cost[j]){cost[j]=v;prev[j]=k;}
-   }
- }
- if(prev[1]===-1)return opponent;
- let k=1;while(prev[k]>0)k=prev[k];return points[k];
+ return best||opponent;
 }
-function aimBank(s) {
- const {self,opponent,map,rules}=s,base=Math.atan2(opponent.y-self.y,opponent.x-self.x);
- if(lineClear(map,self.x,self.y,opponent.x,opponent.y,rules.bulletRadius))return {aim:base,fire:true};
- // Search candidate firing angles; avoid paths that loop back through the shooter.
+function aimBank(s,opponent){
+ const {self,map,rules}=s,base=Math.atan2(opponent.y-self.y,opponent.x-self.x),range=rules.bulletSpeed*rules.bulletLife;
+ if(lineClear(map,self.x,self.y,opponent.x,opponent.y,rules.bulletRadius))return {aim:base,fire:dist(self,opponent)<=range};
+ if(self.cooldown>.1||dist(self,opponent)>range)return {aim:base,fire:false};
  let best=null;
  for(let i=0;i<72;i++){
   const aim=base+i*Math.PI/36,ux=Math.cos(aim),uy=Math.sin(aim);
   const muzzle=rules.tankRadius+rules.bulletRadius+8;
   if(!lineClear(map,self.x,self.y,self.x+ux*muzzle,self.y+uy*muzzle,rules.bulletRadius))continue;
-  const segs=traceShot(map,self.x+ux*muzzle,self.y+uy*muzzle,aim,{distance:1000,bounces:2});
+  const segs=traceShot(map,self.x+ux*muzzle,self.y+uy*muzzle,aim,{distance:range,bounces:Math.min(3,rules.maxBounces),radius:rules.bulletRadius});
   let path=0;
   for(let k=0;k<segs.length;k++){
     const seg=segs[k];if(k>0&&segmentDist(self.x,self.y,seg)<rules.tankRadius+8)break;
-    if(segmentDist(opponent.x,opponent.y,seg)<rules.tankRadius+2){const value=path+Math.hypot(opponent.x-seg.x1,opponent.y-seg.y1);if(!best||value<best.value)best={aim,fire:true,value};break;}
+    if(segmentDist(opponent.x,opponent.y,seg)<rules.tankRadius+rules.bulletRadius){const value=path+Math.hypot(opponent.x-seg.x1,opponent.y-seg.y1);if(!best||value<best.value)best={aim,fire:true,value};break;}
     path+=Math.hypot(seg.x2-seg.x1,seg.y2-seg.y1);
   }
  }
- return best||{aim:base,fire:false};
+ return best?{aim:best.aim,fire:true}:{aim:base,fire:false};
+}
+function decide(s,kind){
+ const opponent=targetFor(s);if(!opponent)return {};
+ const {self,map,rules}=s;
+ const target=kind==='guard'&&dist(self,opponent)<240?retreatTarget(s,opponent):opponent;
+ const waypoint=routeWaypoint(map,self,target,rules.tankRadius);
+ const [moveX,moveY]=steer(s,waypoint,kind==='pursuit'?1.4:kind==='bank'?1:.9);
+ const aim=Math.atan2(opponent.y-self.y,opponent.x-self.x);
+ const shot=kind==='pursuit'?{aim,fire:dist(self,opponent)<=rules.bulletSpeed*rules.bulletLife&&lineClear(map,self.x,self.y,opponent.x,opponent.y,rules.bulletRadius)}:aimBank(s,opponent);
+ return {moveX,moveY,...shot};
 }
 export const BOT_NAMES={pursuit:'先锋 · Pursuit',bank:'折射 · Bank',guard:'哨兵 · Guard'};
-export const bots={
- pursuit:s=>{const t=routeTarget(s),[x,y]=chooseMovement(s,t.x,t.y,1.4),a=Math.atan2(s.opponent.y-s.self.y,s.opponent.x-s.self.x);return {moveX:x,moveY:y,aim:a,fire:lineClear(s.map,s.self.x,s.self.y,s.opponent.x,s.opponent.y,3)};},
- bank:s=>{const t=routeTarget(s),[x,y]=chooseMovement(s,t.x,t.y,.7);return {moveX:x,moveY:y,...aimBank(s)};},
- guard:s=>{const {self,opponent}=s,[ux,uy]=unit(self.x-opponent.x,self.y-opponent.y),d=dist(self,opponent);const t=d<240?{x:self.x+ux*180,y:self.y+uy*180}:routeTarget(s);const [x,y]=chooseMovement(s,t.x,t.y,.8);return {moveX:x,moveY:y,...aimBank(s)};}
-};
+export const bots={pursuit:s=>decide(s,'pursuit'),bank:s=>decide(s,'bank'),guard:s=>decide(s,'guard')};
 export const getAction=(id,state)=>normalizeAction((bots[id]||bots.pursuit)(state));

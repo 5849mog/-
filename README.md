@@ -130,7 +130,8 @@ console.log(result); // winner, score, ticks, rounds
 
 - `src/engine.mjs`：多方世界状态、几何碰撞、反弹、结算、快照。
 - `src/maps.mjs`：地图预设、数据格式校验。
-- `src/bots.mjs`：三个参考策略。
+- `src/bots.mjs`：三个参考策略，短程转向、动态减速、弹丸规避。
+- `src/navigation.mjs`：缓存化 A* 全局寻路、圆形碰撞路径校验和可视路点简化。
 - `src/bot-worker.js` / `src/controller.mjs`：异步执行、调度、超时和指令清洗。
 - `src/prompt.mjs`：供外部 AI 自主开发的完整规范。
 - `src/storage.mjs`：算法/地图/比赛持久化和备份。
@@ -140,3 +141,5 @@ console.log(result); // winner, score, ticks, rounds
 - `tests/`：Node.js 自动化测试。
 
 版本 0.2.0：AI 算法资产管理、地图创作、2–5 方混战、离线评测。
+
+版本 0.2.1：修复大地图远距离对决中的内置 AI 墙角停滞。用 24 单位网格 A*、连续圆形路径检查、路点捷径优化和短程自适应转向替换原 55 单位固定候选移动。折射搜索使用弹丸实际射程。加入双人、五方及最大尺寸地图的回归测试；自定义算法 API 保持 v2 不变。自定义地图若被实质性封闭，寻路无法保证到达其他不连通区域。
