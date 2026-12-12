@@ -224,6 +224,7 @@ textarea{resize:vertical;display:block;min-height:85px}
 #report .panel-title{position:sticky;top:-18px;background:var(--panel);z-index:1;padding-block:5px}
 #roundCsv{margin-left:auto}
 #reportGame{margin-bottom:10px}
+.report-controls{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 8em;gap:8px}
 #reportSummary,#playerTitle{overflow-wrap:anywhere}
 #reportBars{display:grid;gap:5px;margin-top:10px}
 .compare{display:grid;grid-template-columns:minmax(0,34%) 1fr 68px;align-items:center;gap:12px;min-height:44px;text-align:left;color:var(--seat);background:var(--field);padding:6px 10px}
@@ -242,6 +243,16 @@ textarea{resize:vertical;display:block;min-height:85px}
 #matchups{width:100%;border-collapse:collapse;text-align:right;font-size:13px}
 #matchups :is(th,td){padding:7px 4px;border-top:1px solid var(--line);width:25%}
 #matchups th:first-child{text-align:left;width:50%;overflow-wrap:anywhere}
+#matchups thead th{position:sticky;top:0;background:var(--panel);padding-block:0}
+#matchups [aria-sort=none] button{color:var(--muted)}
+#matchups [aria-sort=descending] button::after{content:" ↓"}
+#matchups [aria-sort=ascending] button::after{content:" ↑"}
+@media(max-width:440px){
+ .report-controls{grid-template-columns:1fr 1fr}
+ #reportRound{grid-column:1/-1}
+ #matchups :is(th,td){width:30%}
+ #matchups th:first-child{width:40%}
+}
 @media(max-width:540px){
  #report{padding:12px}
  #report .panel-title{top:-12px}

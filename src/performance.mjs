@@ -1,5 +1,17 @@
 import {DT} from './engine.mjs';
 
+// Only sort seat indices. Stats, colors, opponent lookups and exports use original IDs.
+export function orderedSeats(values,order='desc'){
+ const seats=values.map((_,i)=>i);
+ if(order==='seat')return seats;
+ const direction=order==='asc'?1:-1;
+ return seats.sort((a,b)=>{
+  const x=values[a],y=values[b];
+  if(x==null||y==null)return Number(x==null)-Number(y==null)||a-b;
+  return direction*(x-y)||a-b;
+ });
+}
+
 // Totals are computed from raw counts and simulation ticks, never averages of percentages.
 export function performanceRows(rounds){
  if(!rounds.length)return [];

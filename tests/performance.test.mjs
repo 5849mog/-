@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {Arena,DT} from '../src/engine.mjs';
 import {blankMap} from '../src/maps.mjs';
 import {roundSummary} from '../src/series.mjs';
-import {performanceRows,roundCsvRows,percent} from '../src/performance.mjs';
+import {performanceRows,roundCsvRows,percent,orderedSeats} from '../src/performance.mjs';
 import {Library} from '../src/storage.mjs';
 import {csvRows} from '../src/algorithm-source.mjs';
 import {simulateMatch} from '../src/simulate.mjs';
@@ -76,4 +76,12 @@ test('one assist per rival regardless of repeated hits, none on self-elimination
  assert.deepEqual(rows.map(p=>p.assists),[1,0,0]);assert.equal(rows[1].failed,true);
  r.impacts[2]=[3,1,1,1];r.hits[2]=0;r.kills[2]=0;
  assert.deepEqual(performanceRows([r]).map(p=>p.assists),[0,0,0]);
+});
+
+test('report orders keep ties stable, signed numbers numeric and missing values last',()=>{
+ const values=Object.freeze([null,0,-1,10,2,0,-8,undefined]);
+ assert.deepEqual(orderedSeats(values),[3,4,1,5,2,6,0,7]);
+ assert.deepEqual(orderedSeats(values,'asc'),[6,2,1,5,4,3,0,7]);
+ assert.deepEqual(orderedSeats(values,'seat'),[0,1,2,3,4,5,6,7]);
+ assert.deepEqual(orderedSeats([null,null,null]),[0,1,2]);
 });

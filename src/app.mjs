@@ -2,7 +2,7 @@ import {MatchHud,write} from './hud.mjs';
 import {Arena,DT,EMPTY_ACTION,createMap} from './engine.mjs';
 import {BOT_NAMES} from './bots.mjs';
 import {BotController,DecisionGate,DECISION_TICKS} from './controller.mjs';
-import {performanceRows,decimal,percent,seconds,roundCsvRows} from './performance.mjs';
+import {performanceRows,orderedSeats,decimal,percent,seconds,roundCsvRows} from './performance.mjs';
 import {MatchSeries} from './series.mjs';
 import {analyzeConnectivity} from './navigation.mjs';
 import {extractSource,csvRows} from './algorithm-source.mjs';
@@ -386,12 +386,16 @@ $('reviewMatch').onclick=()=>openReport(series.results);
 $('closeReport').onclick=()=>$('report').close();
 function openReport(matches){
  const dialog=$('report'),game=$('reportGame'),scope=$('reportRound'),metric=$('reportMetric');
- const bars=$('reportBars');
+ const bars=$('reportBars'),order=$('reportOrder');
+ const columns=['outgoing','incoming'];
+ let column='outgoing',direction='desc';
  let match,round,rows,selected=0;
+ const seatBars=[];
  const name=i=>seatName(match.seats,i);
  function showPlayer(i){
+  seatBars[selected].setAttribute('aria-pressed','false');
   selected=i;
-  [...bars.children].forEach((bar,j)=>bar.setAttribute('aria-pressed',String(i===j)));
+  seatBars[i].setAttribute('aria-pressed','true');
   const p=rows[i];
   write($('playerTitle'),name(i));$('playerTitle').style.color=seatColor(i);
   const items=[
@@ -408,21 +412,39 @@ function openReport(matches){
    const cell=element('div');cell.append(element('dt','',key),element('dd','',value));return cell;
   }));
   $('matchups').hidden=!p.against;
-  $('opponents').replaceChildren();
-  if(p.against)rows.forEach((other,j)=>{
-   if(i===j)return;
-   const tr=element('tr'),who=element('th','',name(j));who.style.color=seatColor(j);who.scope='row';
-   tr.append(who,element('td','',p.against[j]??0),element('td','',other.against[i]??0));$('opponents').append(tr);
-  });
+  if(p.against)showOpponents();
   write($('reportNote'),p.against?'承伤包含自伤。净伤害 = 命中对手次数 − 承伤。时间按模拟时钟计算。':'旧档案仅显示当时记录的指标。');
  }
+ function showOpponents(){
+  const outgoing=rows.map((_,j)=>rows[selected].against[j]??0);
+  const incoming=rows.map(other=>other.against[selected]??0);
+  const list=$('opponents');
+  list.replaceChildren();
+  for(const key of columns){
+   $(key+'Header').setAttribute('aria-sort',key!==column?'none':direction==='desc'?'descending':'ascending');
+  }
+  for(const j of orderedSeats(column==='outgoing'?outgoing:incoming,direction)){
+   if(j===selected)continue;
+   const tr=element('tr'),who=element('th','',name(j));who.style.color=seatColor(j);who.scope='row';
+   tr.append(who,element('td','',outgoing[j]),element('td','',incoming[j]));list.append(tr);
+  }
+  $('opponentList').scrollTop=0;
+ }
+ for(const key of columns)$(key+'Sort').onclick=()=>{
+  direction=column===key&&direction==='desc'?'asc':'desc';
+  column=key;showOpponents();
+ };
  function chart(){
   const key=metric.value,[,hint,format=decimal]=metrics[key],signed=key==='net';
   const limit=format===percent?100:rows.reduce((m,p)=>Math.max(m,Math.abs(p[key]??0)),1);
   bars.replaceChildren();
-  rows.forEach((p,i)=>{
+  for(const i of orderedSeats(rows.map(p=>p[key]),order.value)){
+   const p=rows[i];
    const row=button('',()=>showPlayer(i),'compare'),track=element('span','bar-track'),fill=element('i');
    const value=p[key],width=Math.abs(value??0)/limit*(signed?50:100);
+   seatBars[i]=row;
+   row.dataset.seat=String(i);
+   row.setAttribute('aria-pressed',String(i===selected));
    row.style.setProperty('--seat',seatColor(i));
    track.classList.toggle('signed',signed);
    fill.style.width=width+'%';fill.style.left=(signed?50-(value<0?width:0):0)+'%';
@@ -435,9 +457,9 @@ function openReport(matches){
    if(key==='accuracy')number.append(element('small','',p.hits+' / '+p.shots));
    row.append(label,track,number);
    bars.append(row);
-  });
+  }
+  bars.scrollTop=0;
   write($('reportHint'),'点击选手查看个人数据。'+hint);
-  showPlayer(selected);
  }
  function changeRound(){
   round=match.rounds[Number(scope.value)];
@@ -449,6 +471,7 @@ function openReport(matches){
   write($('reportSummary'),match.map+' · '+seconds(result.ticks*DT)+' · '+
    (result.winner===null?'平局':name(result.winner)+' 获胜')+(round||rows.length>8?'':' · '+match.score.join(' : ')));
   chart();
+  showPlayer(selected);
  }
  function changeMatch(){
   match=matches[Number(game.value)];
@@ -458,11 +481,13 @@ function openReport(matches){
  }
  game.hidden=matches.length===1;
  game.replaceChildren(...matches.map((m,i)=>option(String(i),'第 '+(i+1)+' 场 · 种子 '+m.seed)));
- game.value=String(matches.length-1);metric.value='accuracy';selected=matches.at(-1).winner??0;
- game.onchange=changeMatch;scope.onchange=changeRound;metric.onchange=chart;
+ game.value=String(matches.length-1);metric.value='accuracy';order.value='desc';selected=matches.at(-1).winner??0;
+ game.onchange=changeMatch;scope.onchange=changeRound;metric.onchange=order.onchange=chart;
  $('roundCsv').onclick=()=>download('ricochet-rounds-'+(match.seed??'archive')+'.csv',csvRows(roundCsvRows(match)),'text/csv;charset=utf-8');
  dialog.onclose=()=>{
-  bars.replaceChildren();game.onchange=scope.onchange=metric.onchange=$('roundCsv').onclick=dialog.onclose=null;
+  bars.replaceChildren();$('opponents').replaceChildren();
+  for(const key of columns)$(key+'Sort').onclick=null;
+  game.onchange=scope.onchange=metric.onchange=order.onchange=$('roundCsv').onclick=dialog.onclose=null;
   if(currentView==='historyView'&&$('historyList').children[0]?.dataset.match!==library.data.history[0]?.id)renderHistory();
  };
  changeMatch();dialog.showModal();dialog.scrollTop=0;

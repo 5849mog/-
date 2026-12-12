@@ -21,7 +21,7 @@ function harness(){
   remove(){for(const node of ids.values()){node.children=node.children.filter(n=>n!==this);}}
   addEventListener(name,handler){this.events[name]=handler;}
   setPointerCapture(){}
-  setAttribute(){}
+  setAttribute(name,value){this[name]=value;}
   focus(){}
   showModal(){this.open=true;}
   close(){this.open=false;this.onclose?.();}
@@ -65,7 +65,7 @@ test('actual app initializes, completes multiple AI matches, saves history, then
  by('reportGame').value='0';by('reportGame').onchange();
  by('reportRound').value='0';by('reportRound').onchange();
  by('reportMetric').value='net';by('reportMetric').onchange();
- by('reportBars').children[1].click();
+ by('reportBars').children.find(row=>row.dataset.seat==='1').click();
  assert.match(by('playerTitle').textContent,/^02/);
  assert.equal(by('opponents').children.length,1);
  assert.ok(by('playerStats').children.some(c=>c.children[0].textContent==='首次命中'));
@@ -294,7 +294,7 @@ test('custom count pages, a complete 12-way match, last-seat report and map edit
  assert.equal(data.history[0].rounds[0].hp.length,12);
  by('reviewMatch').click();
  assert.equal(by('reportBars').children.length,12);
- by('reportBars').lastChild.click();
+ by('reportBars').children.find(row=>row.dataset.seat==='11').click();
  assert.match(by('playerTitle').textContent,/^12/);
  assert.equal(by('opponents').children.length,11);
  by('closeReport').click();
@@ -311,4 +311,57 @@ test('custom count pages, a complete 12-way match, last-seat report and map edit
  picker.value='5';picker.onchange();by('deleteSpawn').click();
  assert.equal(picker.options.length,6);
  by('undoMap').click();assert.equal(picker.options.length,7);
+});
+
+test('report sorts metrics and opponent columns without confusing position with seat ID',async()=>{
+ const {stored,nav,ids}=harness(),by=id=>ids.get(id);
+ const seats=['A','B','C','D'].map(name=>({name,key:'bank'}));
+ const first={round:1,seed:0,winner:1,ticks:600,hp:[2,3,1,3],
+  shots:[4,1,1,0],hits:[2,1,0,0],kills:[0,0,0,0],distance:[100,1,300,2],
+  impacts:[[11,0,2,0],[16,1,0,0],[42,0,2,1]]};
+ const second={round:2,seed:1,winner:2,ticks:600,hp:[3,2,3,3],
+  shots:[0,1,1,0],hits:[0,0,1,0],kills:[0,0,0,0],distance:[1,2,3,4],
+  impacts:[[25,2,1,0]]};
+ const history=[{id:'sorted',score:[0,1,1,0],winner:null,seats,rounds:[first,second]}];
+ stored.set('ricochet-lab-v2',JSON.stringify({history}));
+ await import('../src/app.mjs?sort');
+ nav.find(n=>n.dataset.view==='historyView').click();
+ const review=by('historyList').children[0].lastChild.children.find(b=>b.textContent==='实战分析');
+ const change=(key,value)=>{by(key).value=value;by(key).onchange();};
+ const bars=()=>by('reportBars').children;
+ const order=()=>bars().map(b=>Number(b.dataset.seat));
+ const rivals=()=>by('opponents').children.map(tr=>tr.children[0].textContent.slice(-1));
+ review.click();
+ assert.deepEqual(order(),[0,1,2,3]);
+ change('reportRound','0');
+ assert.deepEqual(order(),[1,0,2,3]);
+ bars()[1].click();
+ assert.match(by('playerTitle').textContent,/^01 · A/);
+ assert.deepEqual(rivals(),['C','B','D']);
+ assert.equal(by('opponents').children[0].children[1].textContent,'2');
+ by('incomingSort').click();
+ assert.deepEqual(rivals(),['B','C','D']);
+ assert.equal(by('incomingHeader')['aria-sort'],'descending');
+ by('incomingSort').click();
+ assert.deepEqual(rivals(),['C','D','B']);
+ assert.equal(by('incomingHeader')['aria-sort'],'ascending');
+ const updates=by('opponents').rebuilds;
+ change('reportOrder','asc');
+ assert.deepEqual(order(),[2,0,1,3]);
+ change('reportMetric','net');
+ assert.deepEqual(order(),[2,3,0,1]);
+ assert.equal(by('opponents').rebuilds,updates);
+ assert.equal(bars()[2]['aria-pressed'],'true');
+ assert.equal(bars()[0]['aria-pressed'],'false');
+ assert.match(by('playerTitle').textContent,/^01 · A/);
+ change('reportOrder','desc');
+ change('reportRound','1');
+ assert.deepEqual(order(),[2,0,3,1]);
+ change('reportOrder','seat');
+ assert.deepEqual(order(),[0,1,2,3]);
+ by('closeReport').click();
+ review.click();
+ assert.equal(by('reportOrder').value,'desc');
+ assert.equal(by('reportMetric').value,'accuracy');
+ assert.equal(by('outgoingHeader')['aria-sort'],'descending');
 });

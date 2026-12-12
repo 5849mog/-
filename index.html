@@ -107,9 +107,14 @@
     <button id="closeReport" autofocus>关闭</button>
   </div>
   <select id="reportGame" aria-label="选择连战场次" hidden></select>
-  <div class="pair">
+  <div class="report-controls">
     <select id="reportRound" aria-label="选择局次"></select>
     <select id="reportMetric" aria-label="选择对比指标"></select>
+    <select id="reportOrder" aria-label="选手排序">
+      <option value="desc">从大到小</option>
+      <option value="asc">从小到大</option>
+      <option value="seat">按席位</option>
+    </select>
   </div>
   <p id="reportSummary" class="tip"></p>
   <div id="reportBars" role="group" aria-label="选手对比，选择席位查看明细"></div>
@@ -117,8 +122,11 @@
   <section aria-labelledby="playerTitle">
     <h3 id="playerTitle"></h3>
     <dl id="playerStats"></dl>
-    <div class="opponent-list"><table id="matchups" aria-label="与各对手的命中对比">
-      <thead><tr><th>对手</th><th>命中对方</th><th>被对方命中</th></tr></thead>
+    <div class="opponent-list" id="opponentList"><table id="matchups" aria-label="与各对手的命中对比">
+      <thead><tr><th scope="col">对手</th>
+        <th scope="col" id="outgoingHeader"><button class="link" id="outgoingSort">命中对方</button></th>
+        <th scope="col" id="incomingHeader"><button class="link" id="incomingSort">被对方命中</button></th>
+      </tr></thead>
       <tbody id="opponents"></tbody>
     </table></div>
     <p id="reportNote" class="tip"></p>
@@ -136,6 +144,6 @@
     <button id="restoreBackup" class="primary">完整恢复</button>
   </div>
 </dialog>
-<footer>Ricochet Lab　·　v0.6.0　·　数据保存在本机浏览器</footer>
+<footer>Ricochet Lab　·　v0.6.1　·　数据保存在本机浏览器</footer>
 <script type="module" src="./src/app.mjs"></script>
 </body></html>
