@@ -28,12 +28,12 @@ export function performanceRows(rounds){
  });
  if(!detailed)return rows;
  for(const r of rounds){
-  const lastHit=rows.map(()=>0),lastOwner=[],contributors=rows.map(()=>new Set());
+  const lastHit=rows.map(()=>0),lastOwner=[],contributors=[];
   for(const [tick,from,to,bounces] of r.impacts){
    lastHit[to]=tick;lastOwner[to]=from;
    rows[to].received++;
    if(from===to){rows[to].self++;continue;}
-   rows[from].against[to]=(rows[from].against[to]??0)+1;contributors[to].add(from);
+   rows[from].against[to]=(rows[from].against[to]??0)+1;(contributors[to]??=new Set()).add(from);
    if(bounces>0)rows[from].bank++;
    if(rounds.length===1&&rows[from].first===null)rows[from].first=tick*DT;
   }
@@ -41,7 +41,7 @@ export function performanceRows(rounds){
    row.alive+=r.hp[i]>0?r.ticks:lastHit[i];
    // At most one assist per eliminated rival. Self-eliminations award none.
    if(r.hp[i]===0&&lastOwner[i]!==i){
-    for(const from of contributors[i])if(from!==lastOwner[i])rows[from].assists++;
+    for(const from of contributors[i]||[])if(from!==lastOwner[i])rows[from].assists++;
    }
   });
  }
@@ -64,4 +64,37 @@ export function roundCsvRows(match){
   match.map,r.seed,r.round,fixed(r.ticks*DT),i+1,match.seats[i].name,r.winner===null?'平局':r.winner===i?'是':'否',
   p.hp,p.shots,p.hits,rate(p.accuracy),p.kills,p.bank,p.received,p.self,p.net,fixed(p.alive),rate(p.survival),fixed(p.first),fixed(p.distance),p.assists,p.failed==null?'':p.failed?'是':'否'
  ]))];
+}
+
+// Each seat in each round counts once, even when the same algorithm fills
+// many seats. Percentages use their own denominators instead of averaging rates.
+export function algorithmRows(seats,rows,roundCount){
+ const groups=new Map();
+ seats.forEach(({key,name},i)=>{
+  const id=key||i;
+  if(!groups.has(id))groups.set(id,{name,members:[]});
+  groups.get(id).members.push(i);
+ });
+ return Array.from(groups.values(),({name,members})=>{
+  const sum=k=>members.reduce((n,i)=>n+rows[i][k],0);
+  const shots=sum('shots'),hits=sum('hits'),wins=sum('wins'),samples=members.length*roundCount;
+  const group={name,members,samples,wins,winRate:100*wins/samples,totalHits:hits,totalShots:shots,
+   accuracy:shots?100*hits/shots:null,hits:hits/samples,kills:sum('kills')/samples};
+  if(rows[0].against){
+   for(const k of ['bank','received','self','net','distance','alive','assists'])group[k]=sum(k)/samples;
+   group.survival=rows[0].survival==null?null:sum('survival')/members.length;
+   group.failed=members.filter(i=>rows[i].failed).length;
+  }
+  return group;
+ });
+}
+
+export function seriesCsvRows(matches){
+ const output=[];
+ matches.forEach((m,i)=>{
+  const [head,...body]=roundCsvRows(m);
+  if(!i)output.push(['场次',...head]);
+  for(const row of body)output.push([i+1,...row]);
+ });
+ return output;
 }

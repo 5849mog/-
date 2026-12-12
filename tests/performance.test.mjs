@@ -85,3 +85,23 @@ test('report orders keep ties stable, signed numbers numeric and missing values 
  assert.deepEqual(orderedSeats(values,'seat'),[0,1,2,3,4,5,6,7]);
  assert.deepEqual(orderedSeats([null,null,null]),[0,1,2]);
 });
+
+test('per-algorithm comparisons weight attempts, normalize seat counts and distinguish identically named bots',async()=>{
+ const {algorithmRows,seriesCsvRows}=await import('../src/performance.mjs');
+ const seats=['custom:a','custom:a','custom:b'].map(key=>({key,name:'Same name'}));
+ const rows=performanceRows([round,round]);
+ const [a,b]=algorithmRows(seats,rows,2);
+ assert.deepEqual(a.members,[0,1]);
+ assert.equal(a.samples,4);
+ assert.equal(a.totalHits,10);
+ assert.equal(a.totalShots,14);
+ assert.equal(a.accuracy,100*10/14);
+ assert.equal(a.hits,2.5);
+ assert.equal(a.kills,.5);
+ assert.equal(a.winRate,50);
+ assert.equal(b.samples,2);
+ assert.equal(b.winRate,0);
+ const csv=seriesCsvRows([match,match]);
+ assert.deepEqual(csv.map(r=>r[0]),['场次',1,1,1,2,2,2]);
+ assert.deepEqual(csv[1].slice(1),roundCsvRows(match)[1]);
+});

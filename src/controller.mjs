@@ -1,5 +1,6 @@
+import {decisionFrame} from './decision-frame.mjs';
 import {EMPTY_ACTION,normalizeAction} from './engine.mjs';
-import {getAction} from './bots.mjs';
+import {bots,getAction} from './bots.mjs';
 export const DECISION_TICKS=6;
 export const DECISION_TIMEOUT=150;
 export const DEFAULT_SOURCE = `function decide(state) {
@@ -71,13 +72,13 @@ export class BotController {
  * real-time playback, but never causes skipped decisions or stale commands.
  */
 export class DecisionGate {
-  constructor(controllers,{decisionTicks=DECISION_TICKS}={}){this.controllers=controllers;this.decisionTicks=decisionTicks;this.generation=0;this.key=null;this.actions=[];this.waiting=0;}
-  reset(){this.generation++;this.key=null;this.actions=[];this.waiting=0;}
+  constructor(controllers,{decisionTicks=DECISION_TICKS}={}){this.controllers=controllers;this.decisionTicks=decisionTicks;this.generation=0;this.key=null;this.actions=[];this.waiting=0;this.frame=null;}
+  reset(){this.generation++;this.key=null;this.actions=[];this.waiting=0;this.frame=null;}
   poll(arena,deadline=Infinity){
     const key=arena.round+':'+Math.floor(arena.roundTick/this.decisionTicks);
     if(this.key!==key){
       this.key=key;this.generation++;this.waiting=0;this.actions=this.controllers.map(()=>EMPTY_ACTION);
-      this.next=0;
+      this.next=0;this.frame=decisionFrame(arena);
     }
     // Dispatch large rosters across frames while simulation time stays frozen.
     const generation=this.generation;
@@ -85,9 +86,10 @@ export class DecisionGate {
         if(performance.now()>=deadline)return null;
         const i=this.next++;
         const controller=this.controllers[i];
-        if(!controller||arena.tanks[i].hp<=0)continue;
+        if(!controller||controller.failed||arena.tanks[i].hp<=0)continue;
         try{
-          const result=controller.requestDecision(arena.snapshot(i));
+          const decide=controller instanceof BotController?bots[controller.kind]:undefined;
+          const result=controller.requestDecision(this.frame(i,decide));
           if(result&&typeof result.then==='function'){
             this.waiting++;
             const complete=value=>{if(this.generation!==generation)return;this.actions[i]=normalizeAction(value);this.waiting--;};
@@ -95,6 +97,7 @@ export class DecisionGate {
           }else this.actions[i]=normalizeAction(result);
         }catch{this.actions[i]=EMPTY_ACTION;}
     }
+    this.frame=null;
     return this.waiting?null:this.actions;
   }
 }

@@ -1,27 +1,24 @@
+import {$,element,button,option,seatName,download} from './ui.mjs';
+import {showReport} from './report.mjs';
 import {allocateSeats,planCounts,validAllocation} from './allocation.mjs';
 import {MatchHud,write} from './hud.mjs';
 import {Arena,DT,EMPTY_ACTION,createMap} from './engine.mjs';
 import {BOT_NAMES} from './bots.mjs';
 import {BotController,DecisionGate,DECISION_TICKS} from './controller.mjs';
-import {performanceRows,orderedSeats,decimal,percent,seconds,roundCsvRows} from './performance.mjs';
+import {percent,seconds} from './performance.mjs';
 import {MatchSeries} from './series.mjs';
 import {analyzeConnectivity} from './navigation.mjs';
 import {extractSource,csvRows} from './algorithm-source.mjs';
 import {PRESETS,validateMap,blankMap} from './maps.mjs';
-import {Library,validateBackup,validSavedCount} from './storage.mjs';
+import {Library,STORAGE_KEY,validateBackup,validSavedCount} from './storage.mjs';
 import {AI_PROMPT} from './prompt.mjs';
 import {seatColor,drawMap,previewMap,renderArena} from './render.mjs';
-const $=id=>document.getElementById(id);
-const element=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
-const button=(text,fn,cls='')=>{const b=element('button',cls,text);b.onclick=fn;return b;};
-const option=(value,label)=>{const x=element('option','',label);x.value=value;return x;};
 let storage;try{storage=window.localStorage;}catch{storage={getItem:()=>null,setItem:()=>{throw new Error('禁用本地存储');}};}
 const library=new Library(storage);
 let toastTimer=0;
 function toast(message,error=false){const box=$('toast');box.hidden=false;box.textContent=message;box.classList.toggle('error',error);clearTimeout(toastTimer);toastTimer=setTimeout(()=>box.hidden=true,5000);}
 function notice(id,message,error=false){const x=$(id);x.textContent=message;x.classList.toggle('error',error);}
 function attempt(fn,onError=e=>toast(e.message,true)){try{return fn();}catch(e){onError(e);return null;}}
-function download(name,text,type='application/json'){const url=URL.createObjectURL(new Blob([text],{type}));const a=element('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function filename(name){return String(name).replace(/[\\/:*?"<>|]/g,'_').slice(0,60)||'untitled';}
 const readFile=async(file,max=2*1024*1024)=>{if(!file)throw new Error('未选择文件');if(file.size>max)throw new Error('文件超过大小限制');return file.text();};
 const botInfo={
@@ -30,9 +27,8 @@ const botInfo={
  guard:{name:BOT_NAMES.guard,description:'根据生命和周围对手调整距离，优先避开墙角，僵持时主动靠近。',tags:'防守 · 距离控制'}
 };
 const defaultSeat=i=>i===0?'human':['bank','pursuit','guard'][(i-1)%3];
-const seatName=(seats,i)=>String(i+1).padStart(2,'0')+' · '+seats[i].name;
 const pageSize=10;
-let seatPage=0;
+let seatPage=0,spawnOffset=0;
 const settingIds=['seed','wins','speed','roundTime','batch'];
 const defaults=Object.fromEntries(settingIds.map(id=>[id,$(id).value]));
 let playerCount,seats,mapKey,swapped,savedAllocation;
@@ -42,6 +38,7 @@ function loadSettings(){
  resetAssignment();
  const stored=Array.isArray(saved.seats)?saved.seats:[];
  playerCount=validSavedCount(saved)?saved.playerCount:2;
+ spawnOffset=Number.isInteger(saved.spawnOffset)&&saved.spawnOffset>=0?saved.spawnOffset%playerCount:0;
  seats=Array.from({length:Math.max(playerCount,stored.length)},(_,i)=>typeof stored[i]==='string'?stored[i]:defaultSeat(i));
  seatPage=0;
  mapKey=typeof saved.mapKey==='string'?saved.mapKey:'classic';
@@ -87,12 +84,12 @@ function mapInfo(key){
  const p=PRESETS.find(x=>x.id===key)||PRESETS[0];return {name:p.name,map:p,description:p.description};
 }
 function persistSettings(){
- attempt(()=>library.settings({playerCount,seats,mapKey,...(savedAllocation?{allocation:savedAllocation}:{}),seed:$('seed').value,wins:$('wins').value,speed:$('speed').value,roundTime:$('roundTime').value,batch:$('batch').value}),e=>toast(e.message,true));
+ attempt(()=>library.settings({playerCount,seats,mapKey,...(spawnOffset?{spawnOffset}:{}),...(savedAllocation?{allocation:savedAllocation}:{}),seed:$('seed').value,wins:$('wins').value,speed:$('speed').value,roundTime:$('roundTime').value,batch:$('batch').value}),e=>toast(e.message,true));
 }
 const available=k=>k==='human'||Object.hasOwn(botInfo,k)||library.data.algorithms.some(a=>'custom:'+a.id===k);
 function validateSettings(){
  while(seats.length<playerCount)seats.push(defaultSeat(seats.length));
- seats=seats.map((key,i)=>available(key)?key:defaultSeat(i));
+ seats=seats.map(key=>available(key)?key:'bank');
  let seen=false;seats=seats.map(k=>{if(k==='human'){if(seen)return 'bank';seen=true;}return k;});
  if(!PRESETS.some(p=>p.id===mapKey)&&!library.data.maps.some(m=>mapKey==='custom:'+m.id))mapKey='classic';
 }
@@ -106,6 +103,8 @@ function selected(button,active){
 function updateSpeedAvailability(){const human=running?humanId>=0:seats.slice(0,playerCount).includes('human');for(const o of $('speed').options)if(['8','16','max'].includes(o.value))o.disabled=human;if(human&&['8','16','max'].includes($('speed').value))$('speed').value='1';}
 function refreshConfig(){
  validateSettings();
+ $('resetOffset').hidden=spawnOffset===0;
+ write($('resetOffset'),'01 号从出生点 '+(spawnOffset+1)+' 开始 · 重置');
  $('playerCount').value=String(playerCount);
  $('countTabs').querySelectorAll('button').forEach(b=>selected(b,Number(b.dataset.count)===playerCount));
  $('mapSelect').replaceChildren(...PRESETS.map(p=>option(p.id,p.name+' · '+p.width+'×'+p.height)),...library.data.maps.map(p=>option('custom:'+p.id,p.name+' · 自定义')));
@@ -250,7 +249,7 @@ function setCount(n){
   input.value=String(playerCount);return;
  }
  if(n===playerCount){input.value=String(playerCount);return;}
- playerCount=n;seatPage=0;applyConfig();
+ playerCount=n;spawnOffset=0;seatPage=0;applyConfig();
 }
 $('countTabs').querySelectorAll('button').forEach(b=>b.onclick=()=>setCount(Number(b.dataset.count)));
 $('playerCount').onchange=()=>setCount(Number($('playerCount').value));
@@ -267,7 +266,8 @@ $('humanAI').onclick=()=>{
  const i=swapped?.index<playerCount?swapped.index:0;
  swapped={index:i,bot:seats[i]};seats[i]='human';applyConfig();
 };
-$('mapSelect').onchange=()=>{mapKey=$('mapSelect').value;persistSettings();previewIdle();};
+$('resetOffset').onclick=()=>{spawnOffset=0;applyConfig();};
+$('mapSelect').onchange=()=>setMap($('mapSelect').value);
 for(const id of settingIds)$(id).onchange=()=>{
  if(id==='speed')updateSpeedAvailability();
  persistSettings();
@@ -283,7 +283,7 @@ function rules(){return {roundsToWin:Number($('wins').value),roundTime:Number($(
 function previewIdle(){
  $('arenaSize').hidden=true;
  if(running)return;
- arena=new Arena({playerCount,seed:getSeed(),map:selectedMap(),rules:rules()});
+ arena=new Arena({playerCount,spawnOffset,seed:getSeed(),map:selectedMap(),rules:rules()});
  const base=mapInfo(mapKey).map;
  $('arenaSize').hidden=playerCount<=base.spawns.length;
  write($('arenaSize'),'自动补足 '+Math.max(0,playerCount-base.spawns.length)+' 个出生点 · 首局 '+arena.map.width+' × '+arena.map.height);
@@ -294,7 +294,11 @@ function previewIdle(){
  refresh();redraw();
 }
 function addToRoster(key){let i=seats.slice(0,playerCount).findIndex(k=>k!=='human'&&!k.startsWith('custom:'));if(i<0)i=seats.slice(0,playerCount).findIndex(k=>k!=='human');if(i<0)i=playerCount-1;seats[i]=key;seatPage=Math.floor(i/pageSize);applyConfig();view('arenaView');toast('已加入席位 '+(i+1)+'，新对局生效');}
-function setMap(key){mapKey=key;applyConfig();view('arenaView');toast('已选择地图，新对局生效');}
+function setMap(key){
+ if(mapKey!==key)spawnOffset=0;
+ mapKey=key;applyConfig();
+ if(currentView!=='arenaView'){view('arenaView');toast('已选择地图，新对局生效');}
+}
 function statForBuiltin(key){
  let games=0,wins=0;for(const h of library.data.history){games+=h.seats.filter(s=>s.key===key).length;if(h.winner!==null&&h.seats[h.winner].key===key)wins++;}return {games,wins};
 }
@@ -315,6 +319,15 @@ function renderAlgorithms(){
  }
 }
 let botDirty=false,mapDirty=false;
+window.addEventListener('beforeunload',e=>{
+ if(!botDirty&&!mapDirty)return;
+ e.preventDefault();e.returnValue=true;
+});
+window.addEventListener('storage',e=>{
+ if(e.key!==null&&e.key!==STORAGE_KEY)return;
+ try{library.assertCurrent();$('storageNotice').hidden=true;}
+ catch(e){write($('storageNotice'),e.message);$('storageNotice').hidden=false;}
+});
 $('botEditor').addEventListener('input',()=>{botDirty=true;notice('algorithmNotice','');});
 $('mapEditor').addEventListener('input',()=>{mapDirty=true;notice('mapNotice','');});
 function openBot(a){
@@ -438,7 +451,7 @@ function reuseConfig(h){
  let key=h.mapKey||PRESETS.find(p=>p.name===h.map)?.id||library.data.maps.find(m=>m.name===h.map)?.id;
  if(key&&!PRESETS.some(p=>p.id===key)&&!library.data.maps.some(m=>'custom:'+m.id===key)){const found=library.data.maps.find(m=>m.id===key);key=found?'custom:'+found.id:null;}
  if(!key){toast('原地图已不存在，无法完整复用。',true);return;}
- playerCount=h.seats.length;seats=h.seats.map(s=>s.key);seatPage=0;swapped=null;mapKey=key;
+ playerCount=h.seats.length;spawnOffset=h.spawnOffset??0;seats=h.seats.map(s=>s.key);seatPage=0;swapped=null;mapKey=key;
  if(h.seed!==null)$('seed').value=h.seed;
  if([...$('wins').options].some(o=>Number(o.value)===h.roundsToWin))$('wins').value=h.roundsToWin;
  if([...$('roundTime').options].some(o=>Number(o.value)===h.roundTime))$('roundTime').value=h.roundTime;
@@ -469,128 +482,13 @@ $('exportHistory').onclick=()=>{
  for(const h of library.data.history)h.seats.forEach((s,i)=>rows.push([new Date(h.date).toISOString(),h.map,h.seed??'',i+1,s.name,h.score[i],h.winner===null?'平局':h.winner===i?'是':'否',...totals(h,i)]));
  download('ricochet-history.csv',csvRows(rows),'text/csv;charset=utf-8');
 };
-// Build charts only on demand. Opening a report never starts a second simulation.
-const metrics={
- accuracy:['命中率','命中对手次数 ÷ 射击次数。未开火显示 —。',percent],
- hits:['命中次数','只计对手实际扣血的次数。'],
- kills:['淘汰次数','只计让对手生命值归零的最后一次命中。'],
- assists:['助攻','曾命中该对手，最终由其他选手淘汰。每名对手每局最多计一次，自伤出局不计。'],
- bank:['反弹命中','至少反弹一次后命中对手，每次命中只算一次。'],
- received:['承受伤害','来自对手和自身的全部有效伤害。'],
- net:['净伤害','命中对手次数减去承受伤害，向左为负。'],
- survival:['存活占比','存活时间 ÷ 所选各局总时长。',percent],
- distance:['移动距离','按实际走过的地图距离累计，原地撞墙不计。']
-};
-$('reviewMatch').onclick=()=>openReport(series.results);
-$('closeReport').onclick=()=>$('report').close();
 function openReport(matches){
- const dialog=$('report'),game=$('reportGame'),scope=$('reportRound'),metric=$('reportMetric');
- const bars=$('reportBars'),order=$('reportOrder');
- const columns=['outgoing','incoming'];
- let column='outgoing',direction='desc';
- let match,round,rows,selected=0;
- const seatBars=[];
- const name=i=>seatName(match.seats,i);
- function showPlayer(i){
-  seatBars[selected].setAttribute('aria-pressed','false');
-  selected=i;
-  seatBars[i].setAttribute('aria-pressed','true');
-  const p=rows[i];
-  write($('playerTitle'),name(i));$('playerTitle').style.color=seatColor(i);
-  const items=[
-   ['命中率',percent(p.accuracy)],['命中 / 射击',p.hits+' / '+p.shots],
-   ['淘汰',p.kills],round?['剩余生命',p.hp+' HP']:['胜局',p.wins]
-  ];
-  if(p.against){
-   items.push(['直击 / 反弹',(p.hits-p.bank)+' / '+p.bank],['承伤 / 自伤',p.received+' / '+p.self],
-    ['净伤害',p.net],['移动距离',decimal(p.distance)],['存活时间',seconds(p.alive)],['存活占比',percent(p.survival)]);
-   if(rows.length>2)items.push(['助攻',p.assists]);
-   if(round)items.push(['首次命中',seconds(p.first)]);
-  }
-  $('playerStats').replaceChildren(...items.map(([key,value])=>{
-   const cell=element('div');cell.append(element('dt','',key),element('dd','',value));return cell;
-  }));
-  $('matchups').hidden=!p.against;
-  if(p.against)showOpponents();
-  write($('reportNote'),p.against?'承伤包含自伤。净伤害 = 命中对手次数 − 承伤。时间按模拟时钟计算。':'旧档案仅显示当时记录的指标。');
- }
- function showOpponents(){
-  const outgoing=rows.map((_,j)=>rows[selected].against[j]??0);
-  const incoming=rows.map(other=>other.against[selected]??0);
-  const list=$('opponents');
-  list.replaceChildren();
-  for(const key of columns){
-   $(key+'Header').setAttribute('aria-sort',key!==column?'none':direction==='desc'?'descending':'ascending');
-  }
-  for(const j of orderedSeats(column==='outgoing'?outgoing:incoming,direction)){
-   if(j===selected)continue;
-   const tr=element('tr'),who=element('th','',name(j));who.style.color=seatColor(j);who.scope='row';
-   tr.append(who,element('td','',outgoing[j]),element('td','',incoming[j]));list.append(tr);
-  }
-  $('opponentList').scrollTop=0;
- }
- for(const key of columns)$(key+'Sort').onclick=()=>{
-  direction=column===key&&direction==='desc'?'asc':'desc';
-  column=key;showOpponents();
- };
- function chart(){
-  const key=metric.value,[,hint,format=decimal]=metrics[key],signed=key==='net';
-  const limit=format===percent?100:rows.reduce((m,p)=>Math.max(m,Math.abs(p[key]??0)),1);
-  bars.replaceChildren();
-  for(const i of orderedSeats(rows.map(p=>p[key]),order.value)){
-   const p=rows[i];
-   const row=button('',()=>showPlayer(i),'compare'),track=element('span','bar-track'),fill=element('i');
-   const value=p[key],width=Math.abs(value??0)/limit*(signed?50:100);
-   seatBars[i]=row;
-   row.dataset.seat=String(i);
-   row.setAttribute('aria-pressed',String(i===selected));
-   row.style.setProperty('--seat',seatColor(i));
-   track.classList.toggle('signed',signed);
-   fill.style.width=width+'%';fill.style.left=(signed?50-(value<0?width:0):0)+'%';
-   track.append(fill);
-   const label=element('span','bar-label',name(i));label.title=name(i);
-   const sub=element('small','',p.failed?'算法异常':round?p.hp+' HP':p.wins+' 胜局');
-   if(p.failed)sub.className='error';
-   label.append(sub);
-   const number=element('strong','',format(value));
-   if(key==='accuracy')number.append(element('small','',p.hits+' / '+p.shots));
-   row.append(label,track,number);
-   bars.append(row);
-  }
-  bars.scrollTop=0;
-  write($('reportHint'),'点击选手查看个人数据。'+hint);
- }
- function changeRound(){
-  round=match.rounds[Number(scope.value)];
-  rows=performanceRows(round?[round]:match.rounds);
-  const previous=metric.value,keys=Object.keys(metrics).filter(k=>Object.hasOwn(rows[0],k)&&(k!=='assists'||rows.length>2));
-  metric.replaceChildren(...keys.map(k=>option(k,metrics[k][0])));
-  metric.value=keys.includes(previous)?previous:'accuracy';
-  const result=round||match;
-  write($('reportSummary'),match.map+' · '+seconds(result.ticks*DT)+' · '+
-   (result.winner===null?'平局':name(result.winner)+' 获胜')+(round||rows.length>8?'':' · '+match.score.join(' : ')));
-  chart();
-  showPlayer(selected);
- }
- function changeMatch(){
-  match=matches[Number(game.value)];
-  scope.replaceChildren(option('-1','整场 · '+match.rounds.length+' 局'),...match.rounds.map((r,i)=>
-   option(String(i),'第 '+r.round+' 局 · '+(r.winner===null?'平局':(r.winner+1)+' 号胜'))));
-  scope.value='-1';changeRound();
- }
- game.hidden=matches.length===1;
- game.replaceChildren(...matches.map((m,i)=>option(String(i),'第 '+(i+1)+' 场 · 种子 '+m.seed)));
- game.value=String(matches.length-1);metric.value='accuracy';order.value='desc';selected=matches.at(-1).winner??0;
- game.onchange=changeMatch;scope.onchange=changeRound;metric.onchange=order.onchange=chart;
- $('roundCsv').onclick=()=>download('ricochet-rounds-'+(match.seed??'archive')+'.csv',csvRows(roundCsvRows(match)),'text/csv;charset=utf-8');
- dialog.onclose=()=>{
-  bars.replaceChildren();$('opponents').replaceChildren();
-  for(const key of columns)$(key+'Sort').onclick=null;
-  game.onchange=scope.onchange=metric.onchange=order.onchange=$('roundCsv').onclick=dialog.onclose=null;
+ showReport(matches,()=>{
   if(currentView==='historyView'&&$('historyList').children[0]?.dataset.match!==library.data.history[0]?.id)renderHistory();
- };
- changeMatch();dialog.showModal();dialog.scrollTop=0;
+ });
 }
+$('reviewMatch').onclick=$('lastReport').onclick=()=>openReport(series.results);
+$('closeReport').onclick=()=>$('report').close();
 const backupDialog=$('backupDialog');
 let pendingBackup=null;
 function summary(data){
@@ -598,6 +496,8 @@ function summary(data){
 }
 $('exportBackup').onclick=()=>attempt(()=>{
  if((botDirty||mapDirty||running)&&!confirm('备份只包含已保存的数据，未保存的编辑和正在进行的比赛不会导出。继续导出吗？'))return;
+ library.assertCurrent();
+ if(library.warning)throw new Error(library.warning);
  const stamp=new Date().toISOString().slice(0,19).replace(/:/g,'-');
  download('ricochet-lab-backup-'+stamp+'.json',library.export());
 });
@@ -609,6 +509,7 @@ $('backupFile').onchange=async()=>{
  const input=$('backupFile'),file=input.files[0];
  if(!file)return;
  try{
+  library.assertCurrent();
   const text=await readFile(file,128*1024*1024);
   const data=validateBackup(JSON.parse(text.replace(/^\uFEFF/,'')));
   if(running)throw new Error('请在对局结束后恢复备份');
@@ -630,7 +531,7 @@ function importBackup(mode){
  if(!pendingBackup||running)return;
  try{library.import(pendingBackup,{mode});}
  catch(e){write($('backupError'),e.message);return;}
- pendingBackup=null;backupDialog.close();
+ pendingBackup=null;backupDialog.close();$('storageNotice').hidden=true;
  if(mode==='restore'){
   loadSettings();editAlgorithm();editMap();
   $('algorithmSearch').value=$('mapSearch').value='';
@@ -657,7 +558,7 @@ $('exportSeries').onclick=()=>{if(series?.completed)download('ricochet-series.js
 function launchMatch(seed){
  disposeControllers();clearInput();effects=[];matchRecorded=false;outcome='';lastControllers=[];hud.reset();
  activeSeats=series.config.seats;humanId=activeSeats.findIndex(s=>s.kind==='human');
- arena=new Arena({seed,playerCount:activeSeats.length,map:series.config.map,rules:series.config.rules,spawnOffset:series.completed%activeSeats.length});
+ arena=new Arena({seed,playerCount:activeSeats.length,map:series.config.map,rules:series.config.rules,spawnOffset:series.nextSpawnOffset});
  controllers=activeSeats.map((s,i)=>s.kind==='human'?null:new BotController(s.kind,s.source,msg=>{log((i+1)+'号 '+s.name+' 算法停止：'+msg);toast(s.name+'：'+msg,true);if(running)queueMicrotask(updateScore);}));
  gate=new DecisionGate(controllers);
  document.body.classList.toggle('spectator',humanId<0);running=true;paused=false;acc=0;roundDelay=0;last=performance.now();
@@ -669,7 +570,7 @@ function start(){
  if(running)return;
  const seed=getSeed();$('seed').value=seed;
  const total=$('batch').disabled?1:Number($('batch').value);
- series=new MatchSeries({seed,mapKey,map:selectedMap(),seats:roster(),rules:rules()},total);savedMatches=0;
+ series=new MatchSeries({seed,spawnOffset,mapKey,map:selectedMap(),seats:roster(),rules:rules()},total);savedMatches=0;
  persistSettings();launchMatch(seed);
 }
 function endSession(title,info){
@@ -743,6 +644,7 @@ function refresh(){
  write($('pause'),paused?'继续':'暂停');
  write($('configTitle'),running?'下次开局设置':'对局设置');
  $('reviewMatch').hidden=!outcome||!series?.completed;
+ $('lastReport').hidden=!!outcome||running||!series?.completed;
  $('overlay').hidden=!outcome&&!fast;
  if(fast){
   write($('resultTitle'),'极速评测中');

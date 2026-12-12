@@ -11,6 +11,7 @@ export class MatchSeries{
  }
  get completed(){return this.results.length;}
  get nextSeed(){return (this.config.seed+this.completed)>>>0;}
+ get nextSpawnOffset(){return ((this.config.spawnOffset??0)+this.completed)%this.config.seats.length;}
  get done(){return this.stopped||this.completed>=this.total;}
  captureRound(arena,failedSeats=[]){
   if(arena.status==='running'||this.rounds.at(-1)?.round===arena.round)return;

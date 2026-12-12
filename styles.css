@@ -235,14 +235,19 @@ textarea{resize:vertical;display:block;min-height:85px}
 #report::backdrop{background:#060b12be}
 #report .panel-title{position:sticky;top:-18px;background:var(--panel);z-index:1;padding-block:5px}
 #roundCsv{margin-left:auto}
-#reportGame{margin-bottom:10px}
+.report-view{display:flex;gap:8px}
+.report-view select{margin-bottom:8px;flex:1}
+#reportGame{flex:1.5}
+.series-header{flex-wrap:wrap}
+#resetOffset{white-space:normal}
 .report-controls{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 8em;gap:8px}
 #reportSummary,#playerTitle{overflow-wrap:anywhere}
 #reportBars{display:grid;gap:5px;margin-top:10px}
 .compare{display:grid;grid-template-columns:minmax(0,34%) 1fr 68px;align-items:center;gap:12px;min-height:44px;text-align:left;color:var(--seat);background:var(--field);padding:6px 10px}
 .compare[aria-pressed=true]{border-color:var(--seat);background:#1c2836}
 .bar-label{overflow:hidden;text-overflow:ellipsis}
-.compare strong{text-align:right}
+.compare strong{text-align:right;min-width:0}
+.compare strong small{white-space:normal;overflow-wrap:anywhere;line-height:1.25}
 .compare small.error{color:var(--error)}
 .compare small{display:block;font-weight:400;color:var(--muted)}
 .bar-track{position:relative;height:8px;border-radius:4px;background:var(--line)}

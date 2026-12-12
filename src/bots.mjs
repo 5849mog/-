@@ -5,12 +5,16 @@ const unit=(x,y)=>{const d=Math.hypot(x,y)||1;return [x/d,y/d];};
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const segmentDist=(x,y,s)=>{const dx=s.x2-s.x1,dy=s.y2-s.y1,t=clamp(((x-s.x1)*dx+(y-s.y1)*dy)/(dx*dx+dy*dy||1),0,1);return Math.hypot(x-s.x1-t*dx,y-s.y1-t*dy);};
 const offsets=[0,...Array.from({length:12},(_,i)=>(i+1)*Math.PI/12).flatMap(v=>[v,-v])];
+export const RETREAT_RADIUS=620,TARGET_MARGIN=220;
 const opponents=s=>(s.opponents||[s.opponent]).filter(t=>t&&t.hp>0);
 // A short preview shared by every candidate move, including returning ricochets.
 function hazards({self,map,rules:r,bullets}){
  const paths=[],horizon=.38,margin=r.tankRadius+r.bulletRadius+18;
  for(const b of bullets){
-  const speed=Math.hypot(b.vx,b.vy),time=Math.min(horizon,b.life);
+  const time=Math.min(horizon,b.life);
+  const padding=r.tankSpeed*time+margin;
+  if(Math.abs(self.x-b.x)>Math.abs(b.vx)*time+padding||Math.abs(self.y-b.y)>Math.abs(b.vy)*time+padding)continue;
+  const speed=Math.hypot(b.vx,b.vy);
   if(!speed||time<=0||dist(self,b)>(speed+r.tankSpeed)*time+margin)continue;
   const segments=traceShot(map,b.x,b.y,Math.atan2(b.vy,b.vx),{
    distance:speed*time,bounces:Math.min(2,r.maxBounces-b.bounces),radius:r.bulletRadius
@@ -93,7 +97,7 @@ function targetFor(s,kind){
  const {self,opponent,map,rules}=s;
  const nearest=opponent?.hp>0?opponent:opponents(s)[0];
  if(!nearest||s.aliveCount===2)return nearest;
- const limit=dist(self,nearest)+220;
+ const limit=dist(self,nearest)+TARGET_MARGIN;
  let best=nearest,score=Infinity;
  for(const t of s.opponents||[nearest]){
   if(t.hp<=0)continue;
@@ -106,7 +110,7 @@ function targetFor(s,kind){
  return best;
 }
 function retreatTarget(s,opponent){
- const {self,map,rules}=s,r=rules.tankRadius,others=opponents(s).filter(t=>dist(t,self)<620);
+ const {self,map,rules}=s,r=rules.tankRadius,others=opponents(s).filter(t=>dist(t,self)<RETREAT_RADIUS);
  const [ux,uy]=unit(self.x-opponent.x,self.y-opponent.y),a=Math.atan2(uy,ux);
  let best=null;
  // Retreat or flank only toward a legal point; never request a point outside the arena.
@@ -181,5 +185,5 @@ function decide(s,kind){
  return {moveX,moveY,...shot};
 }
 export const BOT_NAMES={pursuit:'先锋 · Pursuit',bank:'折射 · Bank',guard:'哨兵 · Guard'};
-export const bots={pursuit:s=>decide(s,'pursuit'),bank:s=>decide(s,'bank'),guard:s=>decide(s,'guard')};
+export const bots=Object.freeze({pursuit:s=>decide(s,'pursuit'),bank:s=>decide(s,'bank'),guard:s=>decide(s,'guard')});
 export const getAction=(id,state)=>normalizeAction((bots[id]||bots.pursuit)(state));

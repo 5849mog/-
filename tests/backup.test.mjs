@@ -97,3 +97,39 @@ test('v0.2 backup imports without inventing match details',()=>{
  assert.deepEqual(target.data.history[0].rounds,[]);
  assert.deepEqual(target.data.settings,old.settings);
 });
+
+test('a stale tab cannot overwrite a newer saved library, including during restore',()=>{
+ const storage=device(),active=new Library(storage),stale=new Library(storage);
+ active.saveAlgorithm({name:'New',source:'function decide(){}'});
+ const before=active.export();
+ assert.throws(()=>stale.settings({seed:1}),/其他页面/);
+ assert.throws(()=>stale.import(JSON.parse(file)),/其他页面/);
+ assert.equal(new Library(storage).export(),before);
+});
+
+test('a damaged local JSON file survives incidental writes until explicit recovery',()=>{
+ const storage=device();storage.setItem(STORAGE_KEY,'{');
+ const app=new Library(storage);
+ assert.throws(()=>app.settings({seed:1}),/恢复/);
+ assert.equal(storage.getItem(STORAGE_KEY),'{');
+ app.import(JSON.parse(file));
+ assert.equal(app.export(),file);
+ assert.equal(app.warning,'');
+});
+
+test('removing referenced library items produces a restorable backup in one write',()=>{
+ const app=example();
+ app.settings({...app.data.settings,spawnOffset:3,allocation:{order:'cycle',entries:[{key:'custom:alpha',count:null}]}});
+ app.remove('algorithms','alpha');
+ assert.equal(app.data.settings.seats[0],'bank');
+ assert.equal('allocation' in app.data.settings,false);
+ app.remove('maps','custom1');
+ assert.equal(app.data.settings.mapKey,'classic');
+ assert.equal('spawnOffset' in app.data.settings,false);
+ const dest=new Library(device());
+ dest.import(JSON.parse(app.export()));
+ assert.equal(dest.export(),app.export());
+ const invalid=JSON.parse(app.export());
+ invalid.settings.spawnOffset=invalid.settings.playerCount;
+ assert.throws(()=>dest.import(invalid),/设置/);
+});

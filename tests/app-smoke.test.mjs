@@ -61,7 +61,8 @@ test('actual app initializes, completes multiple AI matches, saves history, then
  assert.deepEqual(data.history.map(h=>h.spawnOffset),[0,1,0]);
  assert.ok(data.history.every(h=>h.rounds.every(r=>r.distance.length===2&&Array.isArray(r.impacts))));
  assert.equal(by('reviewMatch').hidden,false);by('reviewMatch').click();
- assert.equal(by('reportGame').children.length,3);
+ assert.equal(by('reportGame').children.length,4);
+ assert.equal(by('reportGame').lastChild.value,'all');
  by('reportGame').value='0';by('reportGame').onchange();
  by('reportRound').value='0';by('reportRound').onchange();
  by('reportMetric').value='net';by('reportMetric').onchange();
@@ -434,4 +435,62 @@ test('bulk edits during a live match affect the next roster only',async()=>{
  let now=performance.now();
  for(let i=0;i<4000&&by('start').disabled;i++)scheduled.shift()(now+=100);
  assert.deepEqual(data().history[0].seats.map(s=>s.key),original);
+});
+
+test('series overview, per-algorithm comparison and rematching rotated starts',async()=>{
+ const {ids,stored,scheduled,nav}=harness(),by=id=>ids.get(id);
+ const change=(id,value)=>{by(id).value=value;by(id).onchange();};
+ const data=()=>JSON.parse(stored.get('ricochet-lab-v2'));
+ await import('../src/app.mjs?overview');
+ by('allAI').click();change('playerCount','4');
+ by('batch').value='3';by('roundTime').value='30';by('wins').value='1';by('speed').value='max';
+ let now=performance.now();
+ function run(){
+  by('start').click();
+  for(let i=0;i<8000&&by('start').disabled;i++)scheduled.shift()(now+=100);
+  assert.equal(by('start').disabled,false);
+ }
+ run();
+ const original=data().history[0];assert.equal(original.spawnOffset,2);
+ by('reviewMatch').click();
+ change('reportGame','all');
+ assert.match(by('reportSummary').textContent,/3 场/);
+ assert.ok(by('reportRound').disabled);
+ assert.equal(by('reportMode').hidden,false);
+ change('reportMode','algorithm');
+ assert.equal(by('reportBars').children.length,3);
+ assert.equal(by('matchups').hidden,true);
+ change('reportMetric','winRate');
+ const values=by('reportBars').children.map(row=>parseFloat(row.lastChild.textContent));
+ assert.deepEqual(values,values.slice().sort((a,b)=>b-a));
+ change('reportMode','seat');
+ assert.equal(by('reportBars').children.length,4);
+ assert.equal(by('opponents').children.length,3);
+ change('reportGame','1');assert.equal(by('reportRound').disabled,false);
+ by('closeReport').click();
+ change('playerCount','2');
+ assert.equal(by('lastReport').hidden,false);
+ by('lastReport').click();assert.equal(by('reportGame').children.length,4);by('closeReport').click();
+ nav.find(n=>n.dataset.view==='historyView').click();
+ by('historyList').children[0].lastChild.children[0].click();
+ assert.equal(data().settings.spawnOffset,2);
+ assert.equal(by('resetOffset').hidden,false);
+ run();
+ assert.deepEqual(data().history[0].rounds,original.rounds);
+ by('resetOffset').click();assert.ok(by('resetOffset').hidden);
+ assert.equal(data().settings.spawnOffset,undefined);
+});
+
+test('warn on leaving unsaved editors and detect a write from another tab',async()=>{
+ const {ids,stored,events}=harness();
+ await import('../src/app.mjs?multiTab');
+ let prevented=false;
+ const event={preventDefault(){prevented=true;}};
+ events.beforeunload(event);assert.equal(prevented,false);
+ ids.get('botEditor').events.input();
+ events.beforeunload(event);assert.equal(prevented,true);
+ const key='ricochet-lab-v2';
+ stored.set(key,'{}');events.storage({key});
+ assert.equal(ids.get('storageNotice').hidden,false);
+ assert.match(ids.get('storageNotice').textContent,/其他页面/);
 });

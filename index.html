@@ -11,6 +11,7 @@
     <button data-view="historyView">比赛档案</button>
   </nav>
 </header>
+<p class="notice error" role="status" id="storageNotice" hidden></p>
 <div id="toast" role="status" hidden></div>
 <main id="arenaView" class="view arena-layout">
 <section class="match">
@@ -69,6 +70,7 @@
     <select id="seatPage" aria-label="切换席位范围" hidden></select>
     <div id="seatControls"></div>
     <label for="mapSelect">比赛地图</label><select id="mapSelect"></select>
+    <button id="resetOffset" class="link" hidden></button>
     <p class="tip" id="arenaSize" hidden></p>
     <details id="rules"><summary>比赛规则 <span id="rulesBrief"></span></summary>
     <div class="pair"><div><label for="seed">地图种子</label><input id="seed" type="number" min="0" max="4294967295" value="5849"></div><div><label for="wins">目标胜局</label><select id="wins"><option value="1">1</option><option value="3" selected>3</option><option value="5">5</option></select></div></div>
@@ -76,7 +78,7 @@
     <p class="tip">AI 同步决策。选择 AI 对战可开启连战，逐场轮换出生点并递增种子。</p>
     </details>
   </section>
-    <div id="seriesPanel" class="series-panel" hidden><div class="series-header"><strong id="seriesProgress">0 / 0 场</strong><button id="exportSeries">导出结果</button></div><progress id="seriesProgressBar" value="0" max="1"></progress><div id="seriesStandings"></div></div>
+    <div id="seriesPanel" class="series-panel" hidden><div class="series-header"><strong id="seriesProgress">0 / 0 场</strong><button class="link" id="lastReport" hidden>上次战报</button><button id="exportSeries">导出结果</button></div><progress id="seriesProgressBar" value="0" max="1"></progress><div id="seriesStandings"></div></div>
 </aside>
 </main>
 <main id="algorithmsView" class="view workspace" hidden>
@@ -128,7 +130,13 @@
     <button id="roundCsv" class="link">导出逐局 CSV</button>
     <button id="closeReport" autofocus>关闭</button>
   </div>
-  <select id="reportGame" aria-label="选择连战场次" hidden></select>
+  <div class="report-view">
+    <select id="reportGame" aria-label="选择连战场次" hidden></select>
+    <select id="reportMode" aria-label="汇总方式" hidden>
+      <option value="seat">按席位查看</option>
+      <option value="algorithm">按算法汇总</option>
+    </select>
+  </div>
   <div class="report-controls">
     <select id="reportRound" aria-label="选择局次"></select>
     <select id="reportMetric" aria-label="选择对比指标"></select>
@@ -166,6 +174,6 @@
     <button id="restoreBackup" class="primary">完整恢复</button>
   </div>
 </dialog>
-<footer>Ricochet Lab　·　v0.8.0　·　数据保存在本机浏览器</footer>
+<footer>Ricochet Lab　·　v0.9.0　·　数据保存在本机浏览器</footer>
 <script type="module" src="./src/app.mjs"></script>
 </body></html>

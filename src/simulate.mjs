@@ -1,3 +1,4 @@
+import {decisionFrame} from './decision-frame.mjs';
 import {roundSummary} from './series.mjs';
 import {Arena,EMPTY_ACTION,normalizeAction} from './engine.mjs';
 /** Synchronous deterministic evaluator. Supports both legacy two-function signature and an array of at least two functions. */
@@ -8,7 +9,10 @@ export function simulateMatch(left,right,options={}){
  if(!Number.isInteger(decisionTicks)||decisionTicks<1)throw new RangeError('Invalid decisionTicks');
  const arena=new Arena({seed,rules,playerCount:decisions.length,map,spawnOffset}),rounds=[];let actions=decisions.map(()=>EMPTY_ACTION);
  while(arena.status!=='matchOver'){
-   if(arena.roundTick%decisionTicks===0)actions=decisions.map((decide,i)=>arena.tanks[i].hp>0?normalizeAction(decide(arena.snapshot(i))):EMPTY_ACTION);
+   if(arena.roundTick%decisionTicks===0){
+     const frame=decisionFrame(arena);
+     actions=decisions.map((decide,i)=>arena.tanks[i].hp>0?normalizeAction(decide(frame(i,decide))):EMPTY_ACTION);
+   }
    arena.step(actions);
    if(arena.status!=='running'){
      rounds.push(roundSummary(arena));

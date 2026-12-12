@@ -70,6 +70,7 @@ export function validateBackup(raw){
  const settings=raw.settings;
  if(('playerCount' in settings&&!validSavedCount(settings))||
     ('seats' in settings&&(!Array.isArray(settings.seats)||settings.seats.some(v=>typeof v!=='string')))||
+    ('spawnOffset' in settings&&(!Number.isSafeInteger(settings.spawnOffset)||settings.spawnOffset<0||!validSavedCount(settings)||settings.spawnOffset>=settings.playerCount))||
     ('mapKey' in settings&&typeof settings.mapKey!=='string')||
     ['seed','speed','roundTime','wins','batch'].some(k=>k in settings&&!['number','string'].includes(typeof settings[k])))
   throw new Error('备份中的对局设置无效');
@@ -92,14 +93,41 @@ export function validateBackup(raw){
  return next;
 }
 export class Library {
- constructor(storage){this.storage=storage;this.warning='';let raw=null;try{raw=JSON.parse(storage.getItem(STORAGE_KEY)||'null');}catch{this.warning='无法读取浏览器存储，当前仅使用临时数据。';}this.data=sanitize(raw);}
- commit(next){
-   try{this.storage.setItem(STORAGE_KEY,JSON.stringify(next));}catch(e){throw new Error('浏览器存储失败（可能空间不足或被禁用）：'+e.message);}
-   this.data=next;
+ constructor(storage){
+   this.storage=storage;this.warning='';this.lastRead=null;
+   let raw=null;
+   try{
+     this.lastRead=storage.getItem(STORAGE_KEY)??null;
+     raw=JSON.parse(this.lastRead);
+   }catch{this.warning='无法读取浏览器存储，请先从完整备份恢复。';}
+   this.data=sanitize(raw);
+ }
+ assertCurrent(){
+   if((this.storage.getItem(STORAGE_KEY)??null)!==this.lastRead)
+     throw new Error('其他页面已更新本机数据。为避免覆盖，已暂停写入，请保留未保存内容后刷新。');
+ }
+ commit(next,restore=false){
+   if(this.warning&&!restore)throw new Error(this.warning);
+   const text=JSON.stringify(next);
+   this.assertCurrent();
+   if(text!==this.lastRead){
+     try{this.storage.setItem(STORAGE_KEY,text);}
+     catch(e){throw new Error('浏览器存储失败（可能空间不足或被禁用）：'+e.message);}
+   }
+   this.lastRead=text;this.data=next;this.warning='';
  }
  saveAlgorithm(input){const old=this.data.algorithms.find(a=>a.id===input.id);const row=algorithm({...old,...input,updated:Date.now()});if(!old&&this.data.algorithms.length>=CAP.algorithms)throw new Error('算法库最多 100 条');this.commit({...this.data,algorithms:[row,...this.data.algorithms.filter(a=>a.id!==row.id)]});return row;}
  saveMap(input){const old=this.data.maps.find(a=>a.id===input.id);const row=mapRecord({...old,...input,updated:Date.now()});if(!old&&this.data.maps.length>=CAP.maps)throw new Error('地图库最多 80 张');this.commit({...this.data,maps:[row,...this.data.maps.filter(a=>a.id!==row.id)]});return row;}
- remove(kind,id){if(!['algorithms','maps'].includes(kind))throw new Error('Invalid library kind');this.commit({...this.data,[kind]:this.data[kind].filter(a=>a.id!==id)});}
+ remove(kind,id){
+   if(!['algorithms','maps'].includes(kind))throw new Error('Invalid library kind');
+   const settings=structuredClone(this.data.settings),key='custom:'+id;
+   if(kind==='maps'&&settings.mapKey===key){settings.mapKey='classic';delete settings.spawnOffset;}
+   if(kind==='algorithms'){
+     if(Array.isArray(settings.seats))settings.seats=settings.seats.map(s=>s===key?'bank':s);
+     if(settings.allocation?.entries?.some(e=>e.key===key))delete settings.allocation;
+   }
+   this.commit({...this.data,settings,[kind]:this.data[kind].filter(a=>a.id!==id)});
+ }
  favorite(kind,id){const row=this.data[kind].find(a=>a.id===id);if(!row)return;this.commit({...this.data,[kind]:this.data[kind].map(a=>a.id===id?{...a,favorite:!a.favorite}:a)});}
  settings(settings){this.commit({...this.data,settings:structuredClone(settings)});}
  recordMatch(input){
@@ -123,7 +151,7 @@ export class Library {
    next.settings=this.data.settings;
   }else if(mode!=='restore')throw new Error('未知的备份导入方式');
   // One localStorage write. A quota error leaves both the old key and this.data intact.
-  this.commit(next);
+  this.commit(next,mode==='restore');
   return {algorithms:next.algorithms.length,maps:next.maps.length,history:next.history.length};
  }
 }
