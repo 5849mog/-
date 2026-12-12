@@ -25,9 +25,9 @@ function download(name,text,type='application/json'){const url=URL.createObjectU
 function filename(name){return String(name).replace(/[\\/:*?"<>|]/g,'_').slice(0,60)||'untitled';}
 const readFile=async(file,max=2*1024*1024)=>{if(!file)throw new Error('未选择文件');if(file.size>max)throw new Error('文件超过大小限制');return file.text();};
 const botInfo={
- pursuit:{name:BOT_NAMES.pursuit,description:'主动追击、A* 全局寻路与弹丸规避。',tags:'追击 · 寻路'},
- bank:{name:BOT_NAMES.bank,description:'扫描反弹射击角度，寻找间接命中机会。',tags:'弹道预测 · 折射'},
- guard:{name:BOT_NAMES.guard,description:'控制交战距离，兼顾躲避与反弹射击。',tags:'防守 · 距离控制'}
+ pursuit:{name:BOT_NAMES.pursuit,description:'预判对手走位，抓住冷却间隙追近。混战残血时会短暂拉开。',tags:'追击 · 预判'},
+ bank:{name:BOT_NAMES.bank,description:'利用场地边界和障碍寻找反弹路线，近身时侧移避让。',tags:'弹道预测 · 折射'},
+ guard:{name:BOT_NAMES.guard,description:'根据生命和周围对手调整距离，优先避开墙角，僵持时主动靠近。',tags:'防守 · 距离控制'}
 };
 const defaultSeat=i=>i===0?'human':['bank','pursuit','guard'][(i-1)%3];
 const seatName=(seats,i)=>String(i+1).padStart(2,'0')+' · '+seats[i].name;

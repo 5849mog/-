@@ -16,7 +16,8 @@ state 输入（独立快照）：
  self: Tank, opponent: Tank, opponents: Tank[], tanks: Tank[],
  bullets: Bullet[], score: number[]
 }
-Tank = {id,x,y,heading,aim,hp,cooldown,shots,hits,kills,radius,alive}
+Tank = {id,x,y,vx,vy,heading,aim,hp,cooldown,shots,hits,kills,radius,alive}
+Tank 的 vx、vy 是上一个模拟步完成碰撞处理后的实际速度分量，开局和淘汰后为 0。
 Bullet = {id,owner,x,y,vx,vy,bounces,life}
 opponents 含全部其他坦克（包括淘汰者），使用 hp>0/ alive 筛选。opponent 是最近的存活对手，兼容旧版算法。score 的下标与坦克 id 对应；bullet.owner 为发射者 id。速度单位是单位/秒，时间单位是秒。
 

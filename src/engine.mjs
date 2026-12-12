@@ -144,7 +144,7 @@ export class Arena {
     this.tanks=Array.from({length:this.playerCount},(_,id)=>{
       const slot=(id+this.round-1+this.spawnOffset)%this.playerCount,p=this.map.spawns[slot];
       const aim=Math.atan2(this.map.height/2-p.y,this.map.width/2-p.x);
-      return {id,x:p.x,y:p.y,heading:aim,aim,hp:this.rules.health,cooldown:0,shots:0,hits:0,kills:0};
+      return {id,x:p.x,y:p.y,vx:0,vy:0,heading:aim,aim,hp:this.rules.health,cooldown:0,shots:0,hits:0,kills:0};
     });
     // Record only actual travel and credited hits. Keep analytics out of AI snapshots.
     this.distance=Array(this.playerCount).fill(0);
@@ -194,6 +194,8 @@ export class Arena {
       const x=t.x,y=t.y;
       if(dx&&can(t.x+dx,t.y))t.x+=dx;
       if(dy&&can(t.x,t.y+dy))t.y+=dy;
+      // Expose only displacement already observed after collision resolution.
+      t.vx=(t.x-x)/DT;t.vy=(t.y-y)/DT;
       this.distance[id]+=Math.hypot(t.x-x,t.y-y);
       if(a.aim!==null)t.aim=a.aim;else if(moving)t.aim=t.heading;
     }
@@ -237,7 +239,7 @@ export class Arena {
     this.bullets=survivors;
     this.tanks.forEach((t,i)=>{
       const previous=t.hp;t.hp=Math.max(0,t.hp-damage[i]);
-      if(previous>0&&t.hp===0){const owner=lastHit[i];if(owner!==null&&owner!==i)this.tanks[owner].kills++;this.events.push({type:'elimination',id:i,owner});}
+      if(previous>0&&t.hp===0){t.vx=0;t.vy=0;const owner=lastHit[i];if(owner!==null&&owner!==i)this.tanks[owner].kills++;this.events.push({type:'elimination',id:i,owner});}
     });
     const alive=this.tanks.filter(t=>t.hp>0);
     if(alive.length<=1||this.roundTick*DT>=r.roundTime-EPS){
