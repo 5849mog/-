@@ -1,3 +1,4 @@
+import {RULES} from './engine.mjs';
 import {validateMap} from './maps.mjs';
 export const STORAGE_KEY='ricochet-lab-v2';
 const CAP={algorithms:100,maps:80,history:100};
@@ -15,11 +16,33 @@ function mapRecord(input){
  const map=validateMap(input.map??input);
  return {id:clean(input.id,100)||uuid(),name:map.name,map,description:clean(input.description,500),favorite:input.favorite===true,created:timestamp(input.created),updated:timestamp(input.updated)};
 }
+// Older archives have neither field. Never turn unavailable stats into zeroes.
+function roundDetails(r,n){
+ const {distance,impacts}=r;
+ if(!Array.isArray(distance)||distance.length!==n||!distance.every(d=>Number.isFinite(d)&&d>=0))return {};
+ if(!Array.isArray(impacts)||impacts.length>n*RULES.health)return {};
+ const hits=Array(n).fill(0),damage=Array(n).fill(0);
+ let last=0;
+ for(const entry of impacts){
+  if(!Array.isArray(entry)||entry.length!==4||!entry.every(Number.isInteger))return {};
+  const [tick,from,to,bounces]=entry;
+  if(tick<1||tick<last||tick>r.ticks||from<0||from>=n||to<0||to>=n||bounces<0||bounces>RULES.maxBounces)return {};
+  if(++damage[to]>RULES.health)return {};
+  if(from!==to)hits[from]++;
+  last=tick;
+ }
+ if(!hits.every((v,i)=>v===r.hits?.[i]&&damage[i]+r.hp?.[i]===RULES.health))return {};
+ const details={distance:[...distance],impacts:impacts.map(entry=>[...entry])};
+ const failed=r.failedSeats;
+ if(Array.isArray(failed)&&failed.length<=n&&failed.every(i=>Number.isInteger(i)&&i>=0&&i<n))
+  details.failedSeats=[...new Set(failed)];
+ return details;
+}
 function validHistory(input){
  if(!input||!Array.isArray(input.seats)||input.seats.length<2||input.seats.length>5||!Array.isArray(input.score)||input.score.length!==input.seats.length)return null;
  const n=input.seats.length,validWinner=v=>Number.isInteger(v)&&v>=0&&v<n?v:null;
  const vec=v=>Array.isArray(v)&&v.length===n?v.map(count):Array(n).fill(0);
- const rounds=Array.isArray(input.rounds)?input.rounds.slice(0,15).filter(r=>r&&typeof r==='object').map(r=>({round:count(r.round),seed:Number(r.seed)>>>0,winner:validWinner(r.winner),ticks:count(r.ticks),hp:vec(r.hp),shots:vec(r.shots),hits:vec(r.hits),kills:vec(r.kills)})):[];
+ const rounds=Array.isArray(input.rounds)?input.rounds.slice(0,15).filter(r=>r&&typeof r==='object').map(r=>({round:count(r.round),seed:Number(r.seed)>>>0,winner:validWinner(r.winner),ticks:count(r.ticks),hp:vec(r.hp),shots:vec(r.shots),hits:vec(r.hits),kills:vec(r.kills),...roundDetails(r,n)})):[];
  return {id:clean(input.id,100)||uuid(),date:timestamp(input.date),map:clean(input.map,60),mapKey:clean(input.mapKey,120),seed:input.seed===undefined||input.seed===null?null:Number(input.seed)>>>0,spawnOffset:count(input.spawnOffset)%n,roundTime:count(input.roundTime),roundsToWin:count(input.roundsToWin),ticks:count(input.ticks),rounds,winner:validWinner(input.winner),score:vec(input.score),seats:input.seats.map(s=>({key:clean(s?.key,120),name:clean(s?.name,60)}))};
 }
 function sanitize(raw){

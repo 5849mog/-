@@ -21,7 +21,7 @@
   <div id="scoreboard" class="score-grid"></div>
   <div class="arena-shell">
     <canvas id="arena" tabindex="0" width="960" height="600" aria-label="坦克对战地图"></canvas>
-    <div id="overlay" class="overlay" hidden><div><h1 id="resultTitle"></h1><p id="resultInfo"></p></div></div>
+    <div id="overlay" class="overlay" hidden><div><h1 id="resultTitle"></h1><p id="resultInfo"></p><button id="reviewMatch" class="primary" hidden>查看战报</button></div></div>
   </div>
   <div class="match-actions">
     <button id="start" class="primary">开始对局</button>
@@ -94,6 +94,30 @@
  <section class="workspace-main"><div class="section-header"><div><h1>比赛档案</h1><p>完整结束的比赛会自动保存，并累计自定义算法战绩。</p></div><div class="editor-actions"><button id="exportHistory">导出战绩 CSV</button><button id="exportBackup" class="primary">导出完整备份</button><button id="importBackup">从备份恢复</button><input id="backupFile" type="file" accept=".json,application/json" hidden></div></div>
  <div id="historyList" class="library-list"></div><button id="moreHistory" class="wide" hidden>加载更多</button><p class="tip">换设备时，请导出完整备份，再在新设备上选择「从备份恢复」。备份包含本机已保存的算法、地图、战绩和对局设置。</p></section>
 </main>
+<dialog class="panel" id="report" aria-labelledby="reportTitle">
+  <div class="panel-title">
+    <h2 id="reportTitle">实战分析</h2>
+    <button id="roundCsv" class="link">导出逐局 CSV</button>
+    <button id="closeReport" autofocus>关闭</button>
+  </div>
+  <select id="reportGame" aria-label="选择连战场次" hidden></select>
+  <div class="pair">
+    <select id="reportRound" aria-label="选择局次"></select>
+    <select id="reportMetric" aria-label="选择对比指标"></select>
+  </div>
+  <p id="reportSummary" class="tip"></p>
+  <div id="reportBars" role="group" aria-label="选手对比，选择席位查看明细"></div>
+  <p id="reportHint" class="tip"></p>
+  <section aria-labelledby="playerTitle">
+    <h3 id="playerTitle"></h3>
+    <dl id="playerStats"></dl>
+    <table id="matchups" aria-label="与各对手的命中对比">
+      <thead><tr><th>对手</th><th>命中对方</th><th>被对方命中</th></tr></thead>
+      <tbody id="opponents"></tbody>
+    </table>
+    <p id="reportNote" class="tip"></p>
+  </section>
+</dialog>
 <dialog class="panel" id="backupDialog" aria-labelledby="backupTitle" aria-describedby="backupWarning">
   <h2 id="backupTitle">从备份恢复</h2>
   <p id="backupSummary"></p>
@@ -106,6 +130,6 @@
     <button id="restoreBackup" class="primary">完整恢复</button>
   </div>
 </dialog>
-<footer>Ricochet Lab　·　v0.4.1　·　数据保存在本机浏览器</footer>
+<footer>Ricochet Lab　·　v0.5.0　·　数据保存在本机浏览器</footer>
 <script type="module" src="./src/app.mjs"></script>
 </body></html>

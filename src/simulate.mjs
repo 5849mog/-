@@ -1,3 +1,4 @@
+import {roundSummary} from './series.mjs';
 import {Arena,EMPTY_ACTION,normalizeAction} from './engine.mjs';
 /** Synchronous deterministic evaluator. Supports both legacy two-function signature and an array of 2–5 functions. */
 export function simulateMatch(left,right,options={}){
@@ -10,7 +11,7 @@ export function simulateMatch(left,right,options={}){
    if(arena.roundTick%decisionTicks===0)actions=decisions.map((decide,i)=>arena.tanks[i].hp>0?normalizeAction(decide(arena.snapshot(i))):EMPTY_ACTION);
    arena.step(actions);
    if(arena.status!=='running'){
-     rounds.push({round:arena.round,seed:arena.map.seed,winner:arena.roundWinner,ticks:arena.roundTick,hp:arena.tanks.map(t=>t.hp),shots:arena.tanks.map(t=>t.shots),hits:arena.tanks.map(t=>t.hits),kills:arena.tanks.map(t=>t.kills)});
+     rounds.push(roundSummary(arena));
      arena.nextRound();
    }
  }

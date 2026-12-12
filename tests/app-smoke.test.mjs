@@ -59,6 +59,17 @@ test('actual app initializes, completes multiple AI matches, saves history, then
  assert.equal(by('start').disabled,false,'series should finish');
  const data=JSON.parse(stored.get('ricochet-lab-v2'));assert.equal(data.history.length,3);assert.equal(data.history[0].rounds.length>0,true);assert.match(by('seriesProgress').textContent,/3 \/ 3/);
  assert.deepEqual(data.history.map(h=>h.spawnOffset),[0,1,0]);
+ assert.ok(data.history.every(h=>h.rounds.every(r=>r.distance.length===2&&Array.isArray(r.impacts))));
+ assert.equal(by('reviewMatch').hidden,false);by('reviewMatch').click();
+ assert.equal(by('reportGame').children.length,3);
+ by('reportGame').value='0';by('reportGame').onchange();
+ by('reportRound').value='0';by('reportRound').onchange();
+ by('reportMetric').value='net';by('reportMetric').onchange();
+ by('reportBars').children[1].click();
+ assert.match(by('playerTitle').textContent,/^02/);
+ assert.equal(by('opponents').children.length,1);
+ assert.ok(by('playerStats').children.some(c=>c.children[0].textContent==='首次命中'));
+ by('closeReport').click();
  nav.find(n=>n.dataset.view==='historyView').onclick();assert.ok(by('historyList').children.length===3);
  nav.find(n=>n.dataset.view==='arenaView').onclick();by('start').onclick();by('stop').onclick();
  assert.equal(by('start').disabled,false);assert.equal(JSON.parse(stored.get('ricochet-lab-v2')).history.length,3);
@@ -155,11 +166,16 @@ test('archive loads in batches and builds round details only on demand',async()=
  await import('../src/app.mjs?records');
  nav.find(n=>n.dataset.view==='historyView').onclick();
  const list=by('historyList');assert.equal(list.children.length,12);
- const detail=list.children[0].children.find(e=>e.tagName==='DETAILS');
- assert.equal(detail.children.length,1);detail.open=true;detail.ontoggle();
- assert.equal(detail.children.length,4);
+ const card=list.children[0];
+ assert.equal(by('reportBars').children.length,0);
+ card.lastChild.children.find(b=>b.textContent==='实战分析').click();
+ assert.ok(by('report').open);assert.equal(by('reportBars').children.length,2);
+ assert.match(by('reportNote').textContent,/旧档案/);
+ assert.equal(by('matchups').hidden,true);
+ assert.equal(by('reportMetric').children.length,3);
+ by('closeReport').click();assert.equal(by('reportBars').children.length,0);
  by('moreHistory').onclick();assert.equal(list.children.length,16);
- assert.ok(list.children[0].children.includes(detail));assert.ok(by('moreHistory').hidden);
+ assert.equal(list.children[0],card);assert.ok(by('moreHistory').hidden);
 });
 
 test('editing guards unsaved code and maps, including a Markdown strategy',async()=>{

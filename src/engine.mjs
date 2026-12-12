@@ -118,6 +118,9 @@ export class Arena {
       const aim=Math.atan2(this.map.height/2-p.y,this.map.width/2-p.x);
       return {id,x:p.x,y:p.y,heading:aim,aim,hp:this.rules.health,cooldown:0,shots:0,hits:0,kills:0};
     });
+    // Record only actual travel and credited hits. Keep analytics out of AI snapshots.
+    this.distance=Array(this.playerCount).fill(0);
+    this.impacts=[];
     this.bullets=[];this.roundTick=0;this.status='running';this.roundWinner=null;
     this.events=[{type:'round',round:this.round}]; 
   }
@@ -151,8 +154,10 @@ export class Arena {
       }
       const can=(x,y)=>!blocked(this.map,x,y,r.tankRadius)&&this.tanks.every(other=>other.id===id||other.hp<=0||Math.hypot(x-other.x,y-other.y)>=r.tankRadius*2-EPS);
       const dx=a.moveX*r.tankSpeed*DT,dy=a.moveY*r.tankSpeed*DT;
+      const x=t.x,y=t.y;
       if(can(t.x+dx,t.y))t.x+=dx;
       if(can(t.x,t.y+dy))t.y+=dy;
+      this.distance[id]+=Math.hypot(t.x-x,t.y-y);
       if(a.aim!==null)t.aim=a.aim;else if(moving)t.aim=t.heading;
     }
     for(const id of order){
@@ -177,7 +182,16 @@ export class Arena {
           const hit=rayCircle(b.x,b.y,dx,dy,t.x,t.y,r.tankRadius+r.bulletRadius);
           if(hit!==null&&hit<best){best=hit;target=t;}
         }
-        if(target){b.x+=dx*best;b.y+=dy*best;if(damage[target.id]<target.hp){damage[target.id]++;lastHit[target.id]=b.owner;if(target.id!==b.owner)this.tanks[b.owner].hits++;this.events.push({type:'hit',id:target.id,owner:b.owner,x:b.x,y:b.y});}alive=false;}
+        if(target){
+          b.x+=dx*best;b.y+=dy*best;
+          if(damage[target.id]<target.hp){
+            damage[target.id]++;lastHit[target.id]=b.owner;
+            if(target.id!==b.owner)this.tanks[b.owner].hits++;
+            this.impacts.push([this.roundTick,b.owner,target.id,b.bounces]);
+            this.events.push({type:'hit',id:target.id,owner:b.owner,x:b.x,y:b.y});
+          }
+          alive=false;
+        }
         else if(wall){b.x+=dx*wall.t+wall.nx*.001;b.y+=dy*wall.t+wall.ny*.001;if(wall.nx)b.vx=-b.vx;if(wall.ny)b.vy=-b.vy;b.bounces++;remain*=1-wall.t;if(b.bounces>r.maxBounces)alive=false;else this.events.push({type:'bounce',x:b.x,y:b.y});}
         else{b.x+=dx;b.y+=dy;remain=0;}
       }

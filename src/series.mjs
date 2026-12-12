@@ -1,6 +1,7 @@
 /** Collect complete rounds and aggregate repeated AI matches without DOM. */
 export function roundSummary(arena){
- return {round:arena.round,seed:arena.map.seed,winner:arena.roundWinner,ticks:arena.roundTick,hp:arena.tanks.map(t=>t.hp),shots:arena.tanks.map(t=>t.shots),hits:arena.tanks.map(t=>t.hits),kills:arena.tanks.map(t=>t.kills)};
+ return {round:arena.round,seed:arena.map.seed,winner:arena.roundWinner,ticks:arena.roundTick,hp:arena.tanks.map(t=>t.hp),shots:arena.tanks.map(t=>t.shots),hits:arena.tanks.map(t=>t.hits),kills:arena.tanks.map(t=>t.kills),
+  distance:arena.distance.map(d=>Math.round(d*10)/10),impacts:arena.impacts.map(hit=>[...hit])};
 }
 export class MatchSeries{
  constructor(config,total=1){
@@ -11,7 +12,12 @@ export class MatchSeries{
  get completed(){return this.results.length;}
  get nextSeed(){return (this.config.seed+this.completed)>>>0;}
  get done(){return this.stopped||this.completed>=this.total;}
- captureRound(arena){if(arena.status==='running')return;if(this.rounds.at(-1)?.round===arena.round)return;this.rounds.push(roundSummary(arena));}
+ captureRound(arena,failedSeats=[]){
+  if(arena.status==='running'||this.rounds.at(-1)?.round===arena.round)return;
+  const summary=roundSummary(arena);
+  if(failedSeats.length)summary.failedSeats=[...failedSeats];
+  this.rounds.push(summary);
+ }
  finishMatch(arena){
   if(arena.status!=='matchOver'||this.done)throw new Error('对局尚未结束或系列赛结束');
   this.captureRound(arena);
