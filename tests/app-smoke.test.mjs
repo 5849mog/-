@@ -365,3 +365,73 @@ test('report sorts metrics and opponent columns without confusing position with 
  assert.equal(by('reportMetric').value,'accuracy');
  assert.equal(by('outgoingHeader')['aria-sort'],'descending');
 });
+
+test('bulk assignment previews across pages, protects a human, undoes and remembers custom plans',async()=>{
+ const {stored,ids}=harness(),by=id=>ids.get(id);
+ const seats=Array(24).fill('guard');seats[17]='human';
+ stored.set('ricochet-lab-v2',JSON.stringify({
+  algorithms:[{id:'x',name:'My Bot',source:'function decide(){return {}}',favorite:true}],
+  settings:{playerCount:24,seats}
+ }));
+ const settings=()=>JSON.parse(stored.get('ricochet-lab-v2')).settings;
+ await import('../src/app.mjs?bulk');
+ by('allocation').open=true;by('allocation').ontoggle();
+ assert.equal(by('applyAllocation').disabled,true);
+ by('chooseCustom').click();
+ assert.equal(by('allocationList').lastChild.lastChild.placeholder,'自动 23');
+ by('chooseFavorites').click();
+ const rows=by('allocationList').children,custom=rows[3].lastChild;
+ assert.equal(custom.placeholder,'自动 23');
+ by('chooseAll').click();
+ custom.value='24';custom.oninput();
+ assert.ok(by('applyAllocation').disabled);
+ assert.deepEqual(settings().seats,seats);
+ custom.value='5';custom.oninput();
+ assert.equal(rows[0].lastChild.placeholder,'自动 6');
+ assert.equal(by('applyAllocation').disabled,false);
+ by('allocationOrder').value='group';by('applyAllocation').click();
+ const mixed=settings();
+ assert.equal(mixed.seats[17],'human');
+ assert.equal(mixed.seats.filter(k=>k==='custom:x').length,5);
+ assert.equal(mixed.seats.filter(k=>k==='bank').length,6);
+ by('seatPage').value='2';by('seatPage').onchange();
+ assert.ok(by('seatControls').children.every(row=>row.lastChild.value==='custom:x'));
+ by('undoAllocation').click();
+ assert.deepEqual(settings().seats,seats);
+ assert.ok(by('undoAllocation').hidden);
+ by('applyAllocation').click();
+ const target=harness(),to=id=>target.ids.get(id);
+ target.stored.set('ricochet-lab-v2',stored.get('ricochet-lab-v2'));
+ await import('../src/app.mjs?bulkReload');
+ to('allocation').open=true;to('allocation').ontoggle();
+ assert.equal(to('allocationOrder').value,'group');
+ assert.equal(to('allocationList').lastChild.lastChild.value,'5');
+ to('evenCounts').click();
+ assert.equal(to('allocationList').lastChild.lastChild.value,'');
+ to('clearChoices').click();
+ assert.ok(to('applyAllocation').disabled);
+ to('chooseFavorites').click();to('applyAllocation').click();
+ const result=JSON.parse(target.stored.get('ricochet-lab-v2')).settings;
+ assert.equal(result.seats.filter(k=>k==='custom:x').length,23);
+ assert.equal(result.seats[17],'human');
+ const manual=to('seatControls').children[0].lastChild;
+ manual.value='guard';manual.onchange();
+ assert.ok(to('undoAllocation').hidden);
+});
+
+test('bulk edits during a live match affect the next roster only',async()=>{
+ const {ids,stored,scheduled}=harness(),by=id=>ids.get(id);
+ await import('../src/app.mjs?bulkLive');
+ by('allAI').click();by('speed').value='max';by('wins').value='1';by('roundTime').value='30';
+ const data=()=>JSON.parse(stored.get('ricochet-lab-v2'));
+ by('start').click();
+ const original=data().settings.seats.slice(0,2);
+ by('allocation').open=true;by('allocation').ontoggle();
+ const box=by('allocationList').children[2].children[0].children[0];
+ box.checked=true;box.onchange();by('applyAllocation').click();
+ assert.match(by('allocationNote').textContent,/下次开局/);
+ assert.deepEqual(data().settings.seats.slice(0,2),['guard','guard']);
+ let now=performance.now();
+ for(let i=0;i<4000&&by('start').disabled;i++)scheduled.shift()(now+=100);
+ assert.deepEqual(data().history[0].seats.map(s=>s.key),original);
+});

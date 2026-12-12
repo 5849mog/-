@@ -1,3 +1,4 @@
+import {validAllocation} from './allocation.mjs';
 import {RULES} from './engine.mjs';
 import {validateMap} from './maps.mjs';
 export const STORAGE_KEY='ricochet-lab-v2';
@@ -77,6 +78,8 @@ export function validateBackup(raw){
   if(raw[key].length>limit)throw new Error('备份超出本版本容量，已取消恢复');
  }
  const next=sanitize(raw);
+ if('allocation' in settings&&!validAllocation(settings.allocation,next.algorithms))
+  throw new Error('备份中的 AI 分配方案无效或缺少对应算法');
  const missing=(key,list)=>key?.startsWith('custom:')&&!list.some(item=>'custom:'+item.id===key);
  if(missing(settings.mapKey,next.maps)||settings.seats?.some(key=>missing(key,next.algorithms)))
   throw new Error('备份缺少对局设置中使用的自定义地图或算法');

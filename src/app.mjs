@@ -1,3 +1,4 @@
+import {allocateSeats,planCounts,validAllocation} from './allocation.mjs';
 import {MatchHud,write} from './hud.mjs';
 import {Arena,DT,EMPTY_ACTION,createMap} from './engine.mjs';
 import {BOT_NAMES} from './bots.mjs';
@@ -34,9 +35,11 @@ const pageSize=10;
 let seatPage=0;
 const settingIds=['seed','wins','speed','roundTime','batch'];
 const defaults=Object.fromEntries(settingIds.map(id=>[id,$(id).value]));
-let playerCount,seats,mapKey,swapped;
+let playerCount,seats,mapKey,swapped,savedAllocation;
 function loadSettings(){
  const saved=library.data.settings;
+ savedAllocation=validAllocation(saved.allocation,library.data.algorithms)?saved.allocation:null;
+ resetAssignment();
  const stored=Array.isArray(saved.seats)?saved.seats:[];
  playerCount=validSavedCount(saved)?saved.playerCount:2;
  seats=Array.from({length:Math.max(playerCount,stored.length)},(_,i)=>typeof stored[i]==='string'?stored[i]:defaultSeat(i));
@@ -84,7 +87,7 @@ function mapInfo(key){
  const p=PRESETS.find(x=>x.id===key)||PRESETS[0];return {name:p.name,map:p,description:p.description};
 }
 function persistSettings(){
- attempt(()=>library.settings({playerCount,seats,mapKey,seed:$('seed').value,wins:$('wins').value,speed:$('speed').value,roundTime:$('roundTime').value,batch:$('batch').value}),e=>toast(e.message,true));
+ attempt(()=>library.settings({playerCount,seats,mapKey,...(savedAllocation?{allocation:savedAllocation}:{}),seed:$('seed').value,wins:$('wins').value,speed:$('speed').value,roundTime:$('roundTime').value,batch:$('batch').value}),e=>toast(e.message,true));
 }
 const available=k=>k==='human'||Object.hasOwn(botInfo,k)||library.data.algorithms.some(a=>'custom:'+a.id===k);
 function validateSettings(){
@@ -116,6 +119,7 @@ function refreshConfig(){
  picker.value=String(seatPage);
  renderSeats();
  const hasHuman=seats.slice(0,playerCount).includes('human');
+ refreshAssignment();
  selected($('humanAI'),hasHuman);selected($('allAI'),!hasHuman);
  $('batch').disabled=hasHuman;$('batchField').hidden=hasHuman;rulesBrief();updateSpeedAvailability();
 }
@@ -129,6 +133,101 @@ function renderSeats(){
 }
 $('seatPage').onchange=()=>{seatPage=Number($('seatPage').value);renderSeats();$('seatControls').scrollTop=0;};
 function applyConfig(){refreshConfig();persistSettings();previewIdle();}
+// Draft quantities stay local until Apply. A plan never runs on its own at match start.
+let assignmentRows=[],assignmentSignature='',aiCount=0,undoAssignment=null;
+function resetAssignment(){
+ assignmentRows=[];assignmentSignature='';undoAssignment=null;
+ $('allocationOrder').value=savedAllocation?.order??'cycle';
+}
+function readPlan(){
+ const entries=assignmentRows.filter(r=>r.box.checked).map(({key,input})=>({
+  key,count:input.validity?.badInput?NaN:input.value===''?null:Number(input.value)
+ }));
+ return {order:$('allocationOrder').value,entries};
+}
+function previewAssignment(){
+ const plan=readPlan();
+ for(const {box,input} of assignmentRows)input.placeholder=box.checked?'自动':'数量';
+ $('applyAllocation').disabled=true;
+ if(!plan.entries.length){notice('allocationNote','勾选一种 AI 即可填满所有 AI 席位。');return;}
+ try{
+  const counts=planCounts(plan.entries,aiCount);
+  let workers=0;
+  for(const {key,input} of assignmentRows){
+   if(!counts.has(key))continue;
+   if(!input.value)input.placeholder='自动 '+counts.get(key);
+   if(key.startsWith('custom:'))workers+=counts.get(key);
+  }
+  const extra=workers>=10?' · '+workers+' 个自定义 AI 将各自占用一个 Worker':'';
+  notice('allocationNote','将替换全部 '+aiCount+' 个 AI 席位'+(playerCount>aiCount?'，保留玩家':'')+extra);
+  $('applyAllocation').disabled=false;
+ }catch(e){notice('allocationNote',e.message,true);}
+}
+function refreshAssignment(){
+ const player=seats.indexOf('human');
+ aiCount=playerCount-Number(player>=0&&player<playerCount);
+ write($('allocationSize'),aiCount+' 个 AI 席位');
+ if(savedAllocation&&!validAllocation(savedAllocation,library.data.algorithms))savedAllocation=null;
+ if(undoAssignment&&(undoAssignment.size!==playerCount||undoAssignment.after.some((k,i)=>k!==seats[i])||
+    undoAssignment.before.some(k=>!available(k))))undoAssignment=null;
+ $('undoAllocation').hidden=!undoAssignment;
+ if(!$('allocation').open)return;
+ const options=[
+  ...Object.entries(BOT_NAMES).map(([key,name])=>({key,name})),
+  ...library.data.algorithms.map(a=>({key:'custom:'+a.id,name:a.name,favorite:a.favorite}))
+ ];
+ const signature=JSON.stringify(options);
+ if(signature!==assignmentSignature){
+  const previous=assignmentRows.length?readPlan():savedAllocation;
+  const choices=new Map(previous?.entries.map(e=>[e.key,e.count]));
+  assignmentSignature=signature;
+  $('chooseCustom').hidden=!library.data.algorithms.length;
+  $('chooseFavorites').hidden=!options.some(a=>a.favorite);
+  $('allocationList').replaceChildren();
+  assignmentRows=options.map(({key,name,favorite})=>{
+   const row=element('div','allocation-row'),label=element('label'),box=element('input'),input=element('input');
+   box.type='checkbox';box.checked=choices.has(key);
+   const title=(favorite?'★ ':'')+name;
+   label.title=title;label.append(box,element('span','',title));
+   input.type='number';input.inputMode='numeric';input.min='1';input.step='1';
+   input.setAttribute('aria-label',name+' 席位数，留空均分');
+   input.value=String(choices.get(key)??'');
+   box.onchange=()=>{if(!box.checked)input.value='';previewAssignment();};
+   input.oninput=()=>{box.checked=true;previewAssignment();};
+   row.append(label,input);$('allocationList').append(row);
+   return {key,favorite,box,input};
+  });
+ }
+ previewAssignment();
+}
+$('allocation').ontoggle=refreshAssignment;
+$('allocationOrder').onchange=previewAssignment;
+function chooseAlgorithms(matches){
+ for(const row of assignmentRows){
+  if(matches)row.box.checked=matches(row);
+  if(!row.box.checked||!matches)row.input.value='';
+ }
+ previewAssignment();
+}
+$('chooseAll').onclick=()=>chooseAlgorithms(()=>true);
+$('chooseCustom').onclick=()=>chooseAlgorithms(row=>row.key.startsWith('custom:'));
+$('chooseFavorites').onclick=()=>chooseAlgorithms(row=>!!row.favorite);
+$('clearChoices').onclick=()=>chooseAlgorithms(()=>false);
+$('evenCounts').onclick=()=>chooseAlgorithms();
+$('applyAllocation').onclick=()=>attempt(()=>{
+ const plan=readPlan();
+ if(!validAllocation(plan,library.data.algorithms))throw new Error('请检查算法和席位数');
+ const next=allocateSeats(seats,playerCount,plan);
+ undoAssignment={before:seats,after:next.slice(),size:playerCount,plan:savedAllocation};
+ seats=next;savedAllocation=plan;
+ applyConfig();
+ notice('allocationNote','已分配 '+aiCount+' 个 AI 席位'+(running?'，下次开局生效':'，可继续逐席调整'));
+},e=>notice('allocationNote',e.message,true));
+$('undoAllocation').onclick=()=>{
+ if(!undoAssignment)return;
+ seats=undoAssignment.before;savedAllocation=undoAssignment.plan;undoAssignment=null;
+ applyConfig();notice('allocationNote','已恢复分配前的阵容');
+};
 function refreshCounts(){
  write($('algorithmCount'),Object.keys(botInfo).length+library.data.algorithms.length);
  write($('mapCount'),PRESETS.length+library.data.maps.length);

@@ -44,6 +44,28 @@
     <div class="mode-tabs"><button id="humanAI">人机对战</button><button id="allAI">AI 对战</button></div>
     <div class="count-control"><label for="playerCount">参赛人数</label><input id="playerCount" type="number" inputmode="numeric" min="2" step="1" value="2"></div>
     <div class="count-tabs" id="countTabs" role="group" aria-label="参赛方数"><button data-count="2" class="selected">2 方</button><button data-count="3">3 方</button><button data-count="4">4 方</button><button data-count="5">5 方</button></div>
+    <details id="allocation">
+      <summary>批量分配 AI <span id="allocationSize"></span></summary>
+      <p class="tip">勾选算法，填写席位数。留空的算法均分剩余席位。</p>
+      <div class="allocation-tools">
+        <button id="chooseAll" class="link">全选</button>
+        <button id="chooseCustom" class="link">仅自定义</button>
+        <button id="chooseFavorites" class="link">仅收藏</button>
+        <button id="clearChoices" class="link">清空</button>
+        <button id="evenCounts" class="link">均分</button>
+      </div>
+      <div id="allocationList"></div>
+      <div class="pair allocation-actions">
+        <select id="allocationOrder" aria-label="AI 席位排列方式">
+          <option value="cycle">交替排列</option>
+          <option value="group">按组排列</option>
+          <option value="shuffle">随机打乱</option>
+        </select>
+        <button id="applyAllocation" class="primary" aria-describedby="allocationNote">一键分配</button>
+      </div>
+      <p class="notice" id="allocationNote" role="status"></p>
+      <button id="undoAllocation" class="link" hidden>撤销本次分配</button>
+    </details>
     <select id="seatPage" aria-label="切换席位范围" hidden></select>
     <div id="seatControls"></div>
     <label for="mapSelect">比赛地图</label><select id="mapSelect"></select>
@@ -144,6 +166,6 @@
     <button id="restoreBackup" class="primary">完整恢复</button>
   </div>
 </dialog>
-<footer>Ricochet Lab　·　v0.6.1　·　数据保存在本机浏览器</footer>
+<footer>Ricochet Lab　·　v0.7.0　·　数据保存在本机浏览器</footer>
 <script type="module" src="./src/app.mjs"></script>
 </body></html>

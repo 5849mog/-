@@ -100,7 +100,19 @@ summary{font-size:13px;color:var(--muted)}
 .count-tabs .selected{color:var(--accent);background:var(--tint);border-color:#407767}
 .seat-row{display:flex;align-items:center;gap:10px;margin:8px 0}
 .seat-number{padding-inline:5px}
-#rulesBrief{float:right;font-size:12px;color:var(--text)}
+#allocation{margin:0 0 12px;padding:10px 0;border-bottom:1px solid var(--line)}
+#allocation summary{color:var(--accent);font-weight:600}
+.allocation-tools{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
+#allocationList{max-height:230px;overflow:auto;overscroll-behavior:contain}
+.allocation-row{display:grid;grid-template-columns:minmax(0,1fr) 6.5em;gap:8px;align-items:center;margin-bottom:6px}
+.allocation-row label{display:flex;align-items:center;gap:8px;min-height:40px;margin:0;cursor:pointer;color:var(--text)}
+.allocation-row span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.allocation-row input[type=checkbox]{min-height:0;width:17px;height:17px;flex:none;margin:0;accent-color:var(--accent)}
+.allocation-row input[type=number]{padding-inline:6px;text-align:center;appearance:textfield}
+.allocation-row input::placeholder{color:var(--muted);font-size:12px}
+.allocation-actions{margin-top:8px}
+.allocation-actions>*{padding-inline:4px}
+#allocationSize,#rulesBrief{float:right;font-size:12px;color:var(--text)}
 .tip,.section-header p,.guidance p,.library-card p,.card-stats,.series-row span{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 .tip,.wide,.series-panel,.editor-actions,.notice:not(:empty){margin-top:12px}
 .series-panel{font-size:13px}
