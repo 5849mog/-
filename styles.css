@@ -212,3 +212,9 @@ textarea{resize:vertical;display:block;min-height:85px}
  .focused:not(.spectator) .arena-shell{padding-inline:92px}
  .focused .match{position:relative}
 }
+
+#backupDialog{width:min(440px,94vw);color:var(--text)}
+#backupDialog::backdrop{background:#060b12b8}
+#backupDialog p:not(:empty){margin-top:12px;overflow-wrap:anywhere}
+#localSummary,#backupWarning{color:var(--muted);font-size:13px}
+#backupDialog .editor-actions{margin-top:20px}

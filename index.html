@@ -91,9 +91,21 @@
 </aside>
 </main>
 <main id="historyView" class="view single-page" hidden>
- <section class="workspace-main"><div class="section-header"><div><h1>比赛档案</h1><p>完整结束的比赛会自动保存，并累计自定义算法战绩。</p></div><div class="editor-actions"><button id="exportHistory">导出战绩 CSV</button><button id="exportBackup">导出备份</button><button id="importBackup">导入备份</button><input id="backupFile" type="file" accept=".json,application/json" hidden></div></div>
- <div id="historyList" class="library-list"></div><button id="moreHistory" class="wide" hidden>加载更多</button><p class="tip">本平台使用浏览器本地持久化，刷新页面不会丢失。清除网站数据或更换设备可能丢失记录，请定期导出备份。</p></section>
+ <section class="workspace-main"><div class="section-header"><div><h1>比赛档案</h1><p>完整结束的比赛会自动保存，并累计自定义算法战绩。</p></div><div class="editor-actions"><button id="exportHistory">导出战绩 CSV</button><button id="exportBackup" class="primary">导出完整备份</button><button id="importBackup">从备份恢复</button><input id="backupFile" type="file" accept=".json,application/json" hidden></div></div>
+ <div id="historyList" class="library-list"></div><button id="moreHistory" class="wide" hidden>加载更多</button><p class="tip">换设备时，请导出完整备份，再在新设备上选择「从备份恢复」。备份包含本机已保存的算法、地图、战绩和对局设置。</p></section>
 </main>
-<footer>Ricochet Lab　·　v0.4.0　·　数据保存在本机浏览器</footer>
+<dialog class="panel" id="backupDialog" aria-labelledby="backupTitle" aria-describedby="backupWarning">
+  <h2 id="backupTitle">从备份恢复</h2>
+  <p id="backupSummary"></p>
+  <p id="localSummary"></p>
+  <p id="backupWarning">完整恢复会用备份替换本机全部数据和对局设置。仅合并会保留本机设置和相同 ID 的记录。请只恢复可信的文件。</p>
+  <p class="notice error" role="alert" id="backupError"></p>
+  <div class="editor-actions">
+    <button id="cancelBackup" autofocus>取消</button>
+    <button id="mergeBackup">仅合并</button>
+    <button id="restoreBackup" class="primary">完整恢复</button>
+  </div>
+</dialog>
+<footer>Ricochet Lab　·　v0.4.1　·　数据保存在本机浏览器</footer>
 <script type="module" src="./src/app.mjs"></script>
 </body></html>

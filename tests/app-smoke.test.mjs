@@ -23,6 +23,9 @@ function harness(){
   setPointerCapture(){}
   setAttribute(){}
   focus(){}
+  showModal(){this.open=true;}
+  close(){this.open=false;this.onclose?.();}
+  click(){this.onclick?.();}
   getContext(){return context;}
   getBoundingClientRect(){return {left:0,top:0,width:960,height:600};}
   querySelectorAll(sel){return sel==='button'?this.children:[];}
@@ -196,4 +199,55 @@ test('a worker initialization error stays visible on the affected seat, includin
   by('metrics').open=true;by('metrics').ontoggle();
   assert.ok(by('log').children.some(li=>li.textContent.includes('缺少 decide')));
  }finally{globalThis.setTimeout=timeout;delete globalThis.Worker;}
+});
+
+test('backup buttons transfer a JSON file to a second app, apply all settings and reset stale editors',async t=>{
+ const timeout=globalThis.setTimeout;
+ t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>timeout(fn,ms,...args).unref());
+ let blob;
+ t.mock.method(URL,'createObjectURL',value=>{blob=value;return 'blob:backup';});
+ const original=harness(),from=id=>original.ids.get(id);
+ await import('../src/app.mjs?backupSource');
+ from('algorithmName').value='设备一';from('source').value='function decide(){return {}}';
+ from('saveAlgorithm').onclick();
+ from('mapName').value='新地图 A';from('saveMap').onclick();
+ from('countTabs').children[3].onclick();
+ from('allAI').onclick();
+ const seat=from('seatControls').children[0].children[1];
+ seat.value=seat.children.at(-1).value;seat.onchange();
+ from('mapSelect').value=from('mapSelect').children.at(-1).value;from('mapSelect').onchange();
+ const settings={seed:'4294967295',wins:'5',roundTime:'60',speed:'max',batch:'10'};
+ for(const [id,value] of Object.entries(settings)){from(id).value=value;from(id).onchange();}
+ from('exportBackup').onclick();
+ assert.equal(blob.type,'application/json');
+ const backup=await blob.text();
+ assert.equal(backup,original.stored.get('ricochet-lab-v2'));
+
+ const target=harness(),by=id=>target.ids.get(id);
+ await import('../src/app.mjs?backupTarget');
+ by('algorithmName').value='仅目标设备';by('source').value='function decide(){return {}}';by('saveAlgorithm').onclick();
+ const local=target.stored.get('ricochet-lab-v2');
+ target.nav.find(n=>n.dataset.view==='historyView').onclick();
+ by('backupFile').files=[blob];
+ await by('backupFile').onchange();
+ assert.ok(by('backupDialog').open);
+ assert.equal(target.stored.get('ricochet-lab-v2'),local);
+ by('cancelBackup').onclick();
+ assert.equal(target.stored.get('ricochet-lab-v2'),local);
+ await by('backupFile').onchange();
+ by('restoreBackup').onclick();
+ assert.equal(by('backupDialog').open,false);
+ assert.equal(target.stored.get('ricochet-lab-v2'),backup);
+ assert.equal(by('algorithmName').value,'');
+ assert.equal(by('seatControls').children.length,5);
+ assert.equal(by('seatControls').children[0].children[1].value,seat.value);
+ assert.equal(by('mapLabel').textContent,'新地图 A');
+ for(const [id,value] of Object.entries(settings))assert.equal(by(id).value,value);
+ by('exportBackup').onclick();assert.equal(await blob.text(),backup);
+
+ // An old or empty archive must not inherit the previous device's form values.
+ by('backupFile').files=[new Blob([JSON.stringify({version:2,maps:[],algorithms:[],history:[],settings:{}})])];
+ await by('backupFile').onchange();by('restoreBackup').onclick();
+ assert.equal(by('seed').value,'5849');assert.equal(by('speed').value,'1');
+ assert.equal(by('seatControls').children.length,2);assert.equal(by('batch').value,'1');
 });
