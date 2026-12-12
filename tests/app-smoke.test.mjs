@@ -10,14 +10,17 @@ function harness(){
  const ids=new Map(),scheduled=[],stored=new Map(),noOp=()=>{};
  const context=new Proxy({}, {get:(obj,k)=>obj[k]??noOp,set:(obj,k,v)=>(obj[k]=v,true)});
  class Node{
-  constructor(tag='div',dataset={}){this.tagName=tag.toUpperCase();this.dataset=dataset;this.children=[];this.style={};this.value='';this.textContent='';this.disabled=false;this.hidden=false;this.width=960;this.height=600;this.clientWidth=960;this.firstChild={textContent:''};this.classList={toggle:noOp,add:noOp,remove:noOp};this.parts=new Map();}
+  constructor(tag='div',dataset={}){this.tagName=tag.toUpperCase();this.dataset=dataset;this.children=[];this.style={setProperty:noOp};this.value='';this.text='';this.writes=0;this.events={};this.rebuilds=0;this.disabled=false;this.hidden=false;this.width=960;this.height=600;this.clientWidth=960;this.firstChild={textContent:''};this.classList={toggle:noOp,add:noOp,remove:noOp};this.parts=new Map();}
+  get textContent(){return this.text;}
+  set textContent(value){this.writes++;this.text=String(value);}
   get options(){return this.tagName==='SELECT'?this.children:undefined;}
   get lastChild(){return this.children.at(-1);}
   append(...items){this.children.push(...items);}
   prepend(...items){this.children.unshift(...items);}
-  replaceChildren(...items){this.children=items;}
+  replaceChildren(...items){this.rebuilds++;this.children=items;}
   remove(){for(const node of ids.values()){node.children=node.children.filter(n=>n!==this);}}
-  addEventListener(){}
+  addEventListener(name,handler){this.events[name]=handler;}
+  setPointerCapture(){}
   setAttribute(){}
   focus(){}
   getContext(){return context;}
@@ -26,7 +29,7 @@ function harness(){
   querySelector(sel){if(!this.parts.has(sel))this.parts.set(sel,new Node());return this.parts.get(sel);}
  }
  for(const m of html.matchAll(/<([\w-]+)\b[^>]*\bid="([^"]+)"[^>]*>/g)){
-  const node=new Node(m[1]),value=m[0].match(/\bvalue="([^"]*)"/);if(value)node.value=value[1];ids.set(m[2],node);
+  const node=new Node(m[1]),value=m[0].match(/\bvalue="([^"]*)"/);if(value)node.value=value[1];assert.ok(!ids.has(m[2]),"duplicate id "+m[2]);ids.set(m[2],node);
  }
  for(const m of html.matchAll(/<select\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/select>/g)){
   const select=ids.get(m[1]);
@@ -35,11 +38,12 @@ function harness(){
  for(const key of ['count','tool'])for(const m of html.matchAll(new RegExp('<button[^>]*data-'+key+'="([^"]+)"[^>]*>','g')))ids.get(key==='count'?'countTabs':'mapTools').append(new Node('button',{[key]:m[1]}));
  const nav=[...html.matchAll(/<button[^>]*data-view="([^"]+)"[^>]*>/g)].map(m=>new Node('button',{view:m[1]}));
  const go=[...html.matchAll(/<button[^>]*data-go="([^"]+)"[^>]*>/g)].map(m=>new Node('button',{go:m[1]}));
- globalThis.document={getElementById:k=>ids.get(k),createElement:tag=>new Node(tag),querySelectorAll:sel=>sel==='[data-view]'?nav:sel==='[data-go]'?go:sel==='.view'?nav.map(n=>ids.get(n.dataset.view)):[],body:new Node('body'),addEventListener:noOp,hidden:false};
- globalThis.window={localStorage:{getItem:k=>stored.get(k),setItem:(k,v)=>stored.set(k,v)},addEventListener:noOp};
+ const events={},listen=(key,callback)=>events[key]=callback;
+ globalThis.document={getElementById:k=>ids.get(k),createElement:tag=>new Node(tag),querySelectorAll:sel=>sel==='[data-view]'?nav:sel==='[data-go]'?go:sel==='.view'?nav.map(n=>ids.get(n.dataset.view)):[],body:new Node('body'),addEventListener:listen,hidden:false};
+ globalThis.window={localStorage:{getItem:k=>stored.get(k),setItem:(k,v)=>stored.set(k,v)},addEventListener:listen};
  globalThis.requestAnimationFrame=fn=>scheduled.push(fn);
- const realTimeout=globalThis.setTimeout;globalThis.setTimeout=(fn,ms,...args)=>{const t=realTimeout(fn,ms,...args);t.unref?.();return t;};
- return {ids,scheduled,stored,nav};
+
+ return {ids,scheduled,stored,nav,events};
 }
 test('actual app initializes, completes multiple AI matches, saves history, then stops an incomplete match',async()=>{
  const {ids,scheduled,stored,nav}=harness();
@@ -55,4 +59,141 @@ test('actual app initializes, completes multiple AI matches, saves history, then
  nav.find(n=>n.dataset.view==='historyView').onclick();assert.ok(by('historyList').children.length===3);
  nav.find(n=>n.dataset.view==='arenaView').onclick();by('start').onclick();by('stop').onclick();
  assert.equal(by('start').disabled,false);assert.equal(JSON.parse(stored.get('ricochet-lab-v2')).history.length,3);
+});
+
+test('a delayed custom seat never changes the phase or rebuilds the five-seat scoreboard',async()=>{
+ const {ids,scheduled,stored}=harness(),by=id=>ids.get(id);
+ const ticks=[],pending=[];
+ stored.set('ricochet-lab-v2',JSON.stringify({
+  algorithms:[{id:'slow',name:'Slow',source:'function decide(){return {}}'}],
+  settings:{playerCount:5,seats:['custom:slow','bank','guard','pursuit','bank'],mapKey:'expanse'}
+ }));
+ globalThis.Worker=class{
+  postMessage(data){
+   if(data.type==='init')this.onmessage({data:{type:'ready'}});
+   else{
+    ticks.push(data.state.tick);
+    pending.push(()=>this.onmessage({data:{type:'action',requestId:data.requestId,action:{}}}));
+   }
+  }
+  terminate(){}
+ };
+ await import('../src/app.mjs?slow');
+ const board=by('scoreboard'),status=by('state');
+ assert.equal(board.children.length,5);
+ const cards=[...board.children],builds=board.rebuilds;
+ by('start').onclick();
+ const writes=status.writes;
+ let now=performance.now();
+ for(let i=0;i<120;i++){
+  scheduled.shift()(now+=20);
+  if(i%4===3&&pending.length){pending.shift()();await Promise.resolve();}
+  assert.equal(status.textContent,'对战中');
+ }
+ assert.ok(ticks.length>12);
+ assert.deepEqual(ticks,ticks.map((_,i)=>i*6));
+ assert.equal(status.writes,writes);
+ assert.equal(board.rebuilds,builds);
+ cards.forEach((card,i)=>assert.equal(board.children[i],card));
+ assert.equal(by('log').rebuilds,0);
+ by('metrics').open=true;by('metrics').ontoggle();
+ assert.ok(by('log').children.length);
+ assert.match(by('seatStats').children[0].textContent,/峰值/);
+ by('stop').onclick();
+ delete globalThis.Worker;
+});
+
+test('no continuous idle or paused frames, focus escape and human input reset on blur',async()=>{
+ const {ids,scheduled,events}=harness(),by=id=>ids.get(id);
+ await import('../src/app.mjs?pause');
+ scheduled.shift()(performance.now());
+ assert.equal(scheduled.length,0);
+ by('focusMode').onclick();assert.equal(by('focusMode').textContent,'退出专注');
+ events.keydown({code:'Escape'});assert.equal(by('focusMode').textContent,'专注');
+ by('start').onclick();
+ const joy=by('moveJoy'),knob=joy.querySelector('.knob');
+ joy.events.pointerdown({pointerId:1,clientX:880,clientY:100});
+ assert.match(knob.style.transform,/translate/);
+ events.blur();assert.equal(by('state').textContent,'已暂停');assert.equal(knob.style.transform,'');
+ scheduled.shift()(performance.now());
+ assert.equal(scheduled.length,0);
+ by('pause').onclick();
+ joy.events.pointerdown({pointerId:2,clientX:20,clientY:10});
+ assert.match(knob.style.transform,/translate/);
+ document.hidden=true;events.visibilitychange();assert.equal(by('state').textContent,'已暂停');
+ document.hidden=false;events.visibilitychange();assert.equal(by('state').textContent,'已暂停');
+ by('stop').onclick();
+});
+
+test('speed switching exposes live play without a restart and mode switching preserves a selected bot',async()=>{
+ const {ids,scheduled}=harness(),by=id=>ids.get(id);
+ await import('../src/app.mjs?speed');
+ by('allAI').onclick();
+ const first=()=>by('seatControls').children[0].children[1];
+ first().value='guard';first().onchange();
+ by('batch').value='5';by('batch').onchange();
+ by('humanAI').onclick();assert.equal(first().value,'human');assert.ok(by('batch').disabled);
+ by('allAI').onclick();assert.equal(first().value,'guard');assert.equal(by('batch').value,'5');
+ by('speed').value='max';by('start').onclick();
+ assert.equal(by('state').textContent,'评测中');
+ const writes=by('timer').writes;
+ scheduled.shift()(performance.now()+100);
+ assert.equal(by('timer').writes,writes);
+ by('speed').value='1';by('speed').onchange();
+ assert.equal(by('state').textContent,'对战中');
+ assert.ok(by('overlay').hidden);assert.notEqual(by('timer').textContent,'--:--');
+ by('stop').onclick();
+});
+
+test('archive loads in batches and builds round details only on demand',async()=>{
+ const {stored,nav,ids}=harness(),by=id=>ids.get(id);
+ const history=Array.from({length:16},(_,i)=>({id:String(i),score:[1,0],seats:[{key:'bank'},{key:'guard'}],rounds:[{round:1}]}));
+ stored.set('ricochet-lab-v2',JSON.stringify({history}));
+ await import('../src/app.mjs?records');
+ nav.find(n=>n.dataset.view==='historyView').onclick();
+ const list=by('historyList');assert.equal(list.children.length,12);
+ const detail=list.children[0].children.find(e=>e.tagName==='DETAILS');
+ assert.equal(detail.children.length,1);detail.open=true;detail.ontoggle();
+ assert.equal(detail.children.length,4);
+ by('moreHistory').onclick();assert.equal(list.children.length,16);
+ assert.ok(list.children[0].children.includes(detail));assert.ok(by('moreHistory').hidden);
+});
+
+test('editing guards unsaved code and maps, including a Markdown strategy',async()=>{
+ const {ids,nav,stored}=harness(),by=id=>ids.get(id);
+ await import('../src/app.mjs?editor');
+ globalThis.confirm=()=>false;
+ nav.find(n=>n.dataset.view==='algorithmsView').onclick();
+ by('algorithmName').value='Test';by('source').value='```js\nfunction decide(){return {}}\n```';
+ by('botEditor').events.input();by('newAlgorithm').onclick();
+ assert.equal(by('algorithmName').value,'Test');by('saveAlgorithm').onclick();
+ assert.equal(JSON.parse(stored.get('ricochet-lab-v2')).algorithms[0].source,'function decide(){return {}}');
+ nav.find(n=>n.dataset.view==='mapsView').onclick();
+ by('mapName').value='Map';by('mapEditor').events.input();by('newMap').onclick();
+ assert.equal(by('mapName').value,'Map');
+ delete globalThis.confirm;
+});
+
+test('a worker initialization error stays visible on the affected seat, including after stop',async()=>{
+ const {ids,stored}=harness(),by=id=>ids.get(id);
+ stored.set('ricochet-lab-v2',JSON.stringify({
+  algorithms:[{id:'invalid',name:'Broken',source:'function other(){}'}],
+  settings:{seats:['custom:invalid','guard']}
+ }));
+ globalThis.Worker=class{
+  postMessage(){this.onmessage({data:{type:'error',message:'缺少 decide'}});}
+  terminate(){}
+ };
+ const timeout=globalThis.setTimeout;
+ globalThis.setTimeout=(fn,ms)=>{const t=timeout(fn,ms);t.unref();return t;};
+ try{
+  await import('../src/app.mjs?failure');
+  by('start').onclick();
+  const label=by('scoreboard').children[0].children[1];
+  assert.equal(label.textContent,'算法异常');assert.equal(label.title,'Broken');
+  assert.equal(by('state').textContent,'对战中');
+  by('stop').onclick();assert.equal(label.textContent,'算法异常');
+  by('metrics').open=true;by('metrics').ontoggle();
+  assert.ok(by('log').children.some(li=>li.textContent.includes('缺少 decide')));
+ }finally{globalThis.setTimeout=timeout;delete globalThis.Worker;}
 });

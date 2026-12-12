@@ -1,0 +1,84 @@
+import {DT} from './engine.mjs';
+import {COLORS} from './render.mjs';
+
+const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,'0');
+export function write(node,value){
+ const text=String(value);
+ if(node.textContent!==text)node.textContent=text;
+}
+function part(tag,cls){
+ const node=document.createElement(tag);
+ node.className=cls;
+ return node;
+}
+function seat(index,health){
+ const card=part('div','score-seat'),name=part('strong','seat-name'),points=part('b','points');
+ const id=part('span','seat-id'),hp=part('div','hp'),stats=part('div','seat-detail');
+ const bars=Array.from({length:health},()=>part('i',''));
+ hp.append(...bars);
+ card.style.color=COLORS[index];
+ write(id,pad(index+1));
+ card.append(id,name,points,hp);
+ return {card,name,id,points,hp,bars,stats};
+}
+
+// Keep the scoreboard independent of decision timing and worker message frequency.
+export class MatchHud {
+ rows=[];
+ events=[];
+ logDirty=false;
+ reset(){
+  this.events.length=0;
+  this.logDirty=true;
+ }
+ log(round,message){
+  this.events.unshift('第 '+round+' 局　'+message);
+  if(this.events.length>20)this.events.pop();
+  this.logDirty=true;
+ }
+ update(arena,seats,controllers,state,fast){
+  if(this.rows.length!==seats.length||this.rows[0].bars.length!==arena.rules.health){
+   this.rows=seats.map((_,i)=>seat(i,arena.rules.health));
+   $('scoreboard').replaceChildren(...this.rows.map(r=>r.card));
+   $('seatStats').replaceChildren(...this.rows.map(r=>r.stats));
+  }
+  const seconds=Math.max(0,Math.ceil(arena.rules.roundTime-arena.roundTick*DT));
+  write($('timer'),fast?'--:--':pad(Math.floor(seconds/60))+':'+pad(seconds%60));
+  write($('round'),fast?'':'第 '+arena.round+' 局');
+  write($('state'),state);
+  write($('mapLabel'),arena.map.name);
+  this.rows.forEach((row,i)=>{
+   const t=arena.tanks[i],failed=controllers[i]?.failed;
+   const label=seats[i].name;
+   if(row.name.title!==label)row.name.title=label;
+   write(row.name,failed?'算法异常':label);
+   write(row.points,fast?'–':arena.score[i]);
+   row.card.classList.toggle('dead',!fast&&t.hp<=0);
+   row.card.classList.toggle('failed',!!failed);
+   if(row.hp.hidden!==fast)row.hp.hidden=fast;
+   if(!fast&&row.health!==t.hp){
+    row.health=t.hp;
+    row.hp.setAttribute('aria-label','生命值 '+t.hp);
+    row.bars.forEach((bar,j)=>bar.classList.toggle('empty',j>=t.hp));
+   }
+  });
+ }
+ details(arena,controllers){
+  if(!$('metrics').open)return;
+  write($('alive'),arena.tanks.filter(t=>t.hp>0).length+' / '+arena.playerCount);
+  write($('bullets'),arena.bullets.length);
+  write($('hits'),arena.tanks.reduce((sum,t)=>sum+t.hits,0));
+  this.rows.forEach((row,i)=>{
+   const t=arena.tanks[i],c=controllers[i];
+   write(row.stats,pad(i+1)+'　'+t.shots+' 射击 · '+t.hits+' 命中 · '+t.kills+' 淘汰'+
+    (c?.failed?' · 算法已停用':c?.decisions?' · 决策峰值 '+Math.ceil(c.maxElapsed)+' ms':''));
+  });
+  if(this.logDirty){
+   $('log').replaceChildren(...this.events.map(message=>{
+    const item=part('li','');write(item,message);return item;
+   }));
+   this.logDirty=false;
+  }
+ }
+}
