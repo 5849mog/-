@@ -39,7 +39,7 @@ function roundDetails(r,n){
  return details;
 }
 function validHistory(input){
- if(!input||!Array.isArray(input.seats)||input.seats.length<2||input.seats.length>5||!Array.isArray(input.score)||input.score.length!==input.seats.length)return null;
+ if(!input||!Array.isArray(input.seats)||input.seats.length<2||!Array.isArray(input.score)||input.score.length!==input.seats.length)return null;
  const n=input.seats.length,validWinner=v=>Number.isInteger(v)&&v>=0&&v<n?v:null;
  const vec=v=>Array.isArray(v)&&v.length===n?v.map(count):Array(n).fill(0);
  const rounds=Array.isArray(input.rounds)?input.rounds.slice(0,15).filter(r=>r&&typeof r==='object').map(r=>({round:count(r.round),seed:Number(r.seed)>>>0,winner:validWinner(r.winner),ticks:count(r.ticks),hp:vec(r.hp),shots:vec(r.shots),hits:vec(r.hits),kills:vec(r.kills),...roundDetails(r,n)})):[];
@@ -57,12 +57,18 @@ function sameData(a,b){
  const keys=Object.keys(a);
  return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&sameData(a[k],b[k]));
 }
+// Legacy settings sometimes omitted seats. Larger counts must be backed by
+// actual entries so importing a tiny JSON file cannot allocate a huge roster.
+export function validSavedCount({playerCount,seats}){
+ return Number.isSafeInteger(playerCount)&&playerCount>=2&&
+  (playerCount<=5||(Array.isArray(seats)&&seats.length>=playerCount));
+}
 export function validateBackup(raw){
  if(raw?.version!==2||!raw.settings||typeof raw.settings!=='object'||Array.isArray(raw.settings))
   throw new Error('请使用 Ricochet Lab 导出的完整 JSON 备份');
  const settings=raw.settings;
- if(('playerCount' in settings&&![2,3,4,5].includes(settings.playerCount))||
-    ('seats' in settings&&(!Array.isArray(settings.seats)||settings.seats.length>5||settings.seats.some(v=>typeof v!=='string')))||
+ if(('playerCount' in settings&&!validSavedCount(settings))||
+    ('seats' in settings&&(!Array.isArray(settings.seats)||settings.seats.some(v=>typeof v!=='string')))||
     ('mapKey' in settings&&typeof settings.mapKey!=='string')||
     ['seed','speed','roundTime','wins','batch'].some(k=>k in settings&&!['number','string'].includes(typeof settings[k])))
   throw new Error('备份中的对局设置无效');

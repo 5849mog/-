@@ -1,5 +1,5 @@
 import {DT} from './engine.mjs';
-import {COLORS} from './render.mjs';
+import {seatColor} from './render.mjs';
 
 const $=id=>document.getElementById(id);
 const pad=n=>String(n).padStart(2,'0');
@@ -17,7 +17,7 @@ function seat(index,health){
  const id=part('span','seat-id'),hp=part('div','hp'),stats=part('div','seat-detail');
  const bars=Array.from({length:health},()=>part('i',''));
  hp.append(...bars);
- card.style.color=COLORS[index];
+ card.style.color=seatColor(index);
  write(id,pad(index+1));
  card.append(id,name,points,hp);
  return {card,name,id,points,hp,bars,stats};
@@ -40,8 +40,9 @@ export class MatchHud {
  update(arena,seats,controllers,state,fast){
   if(this.rows.length!==seats.length||this.rows[0].bars.length!==arena.rules.health){
    this.rows=seats.map((_,i)=>seat(i,arena.rules.health));
-   $('scoreboard').replaceChildren(...this.rows.map(r=>r.card));
-   $('seatStats').replaceChildren(...this.rows.map(r=>r.stats));
+   const board=$('scoreboard'),stats=$('seatStats');
+   board.replaceChildren();stats.replaceChildren();
+   for(const row of this.rows){board.append(row.card);stats.append(row.stats);}
   }
   const seconds=Math.max(0,Math.ceil(arena.rules.roundTime-arena.roundTick*DT));
   write($('timer'),fast?'--:--':pad(Math.floor(seconds/60))+':'+pad(seconds%60));

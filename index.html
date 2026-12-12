@@ -42,9 +42,12 @@
   <section class="panel">
     <div class="panel-title"><h2 id="configTitle">对局设置</h2><button class="link" data-go="algorithmsView">管理算法 ↗</button></div>
     <div class="mode-tabs"><button id="humanAI">人机对战</button><button id="allAI">AI 对战</button></div>
+    <div class="count-control"><label for="playerCount">参赛人数</label><input id="playerCount" type="number" inputmode="numeric" min="2" step="1" value="2"></div>
     <div class="count-tabs" id="countTabs" role="group" aria-label="参赛方数"><button data-count="2" class="selected">2 方</button><button data-count="3">3 方</button><button data-count="4">4 方</button><button data-count="5">5 方</button></div>
+    <select id="seatPage" aria-label="切换席位范围" hidden></select>
     <div id="seatControls"></div>
     <label for="mapSelect">比赛地图</label><select id="mapSelect"></select>
+    <p class="tip" id="arenaSize" hidden></p>
     <details id="rules"><summary>比赛规则 <span id="rulesBrief"></span></summary>
     <div class="pair"><div><label for="seed">地图种子</label><input id="seed" type="number" min="0" max="4294967295" value="5849"></div><div><label for="wins">目标胜局</label><select id="wins"><option value="1">1</option><option value="3" selected>3</option><option value="5">5</option></select></div></div>
     <div class="pair"><div><label for="roundTime">单局限时</label><select id="roundTime"><option value="30">30 秒</option><option value="60">60 秒</option><option value="95" selected>95 秒</option><option value="150">150 秒</option></select></div><div id="batchField"><label for="batch">连战场数</label><select id="batch"><option value="1">1 场</option><option value="3">3 场</option><option value="5">5 场</option><option value="10">10 场</option><option value="20">20 场</option></select></div></div>
@@ -69,20 +72,23 @@
   </details>
   <label for="source">完整 JS 源代码</label><textarea id="source" placeholder="将开发规范交给 AI，再把返回的 JavaScript 代码块粘贴到这里。" spellcheck="false" autocapitalize="off" aria-label="自定义 JavaScript 算法"></textarea>
   <div class="editor-actions"><button id="loadFile">导入 .js</button><button id="downloadCode">导出 JS</button><button id="testAlgorithm">试运行</button><button id="saveAlgorithm" class="primary">保存算法</button><input id="file" type="file" accept=".js,.mjs,text/javascript,text/plain" hidden></div>
-  <p class="tip">API v2 · 2–5 方通用。Worker 单次决策超时自动停止。只运行自己信任的代码，Worker 不是恶意代码安全沙箱。</p><p id="algorithmNotice" role="status" class="notice"></p>
+  <p class="tip">API v2 · 支持任意数量的对手。Worker 单次决策超时自动停止。只运行自己信任的代码，Worker 不是恶意代码安全沙箱。</p><p id="algorithmNotice" role="status" class="notice"></p>
 </aside>
 </main>
 <main id="mapsView" class="view workspace" hidden>
 <section class="workspace-main"><div class="section-header"><div><h1>地图库</h1><p>改编现有地图，或从空白画布开始。</p></div><button id="newMap" class="primary">＋ 创作地图</button></div>
   <div class="library-controls"><input id="mapSearch" type="search" placeholder="搜索地图…" aria-label="地图搜索"><select id="mapFilter" aria-label="筛选地图"><option value="all">全部地图</option><option value="favorite">收藏</option><option value="custom">自定义</option></select></div><div id="mapList" class="map-list"></div>
-  <section class="panel guidance"><h2>地图尺寸与规则</h2><p>宽 640–2400，高 400–1600；最多 60 个障碍物，需保留 5 个出生点。保存前可检测各出生点之间是否连通。</p></section>
+  <section class="panel guidance"><h2>地图尺寸与规则</h2><p>宽 640–2400，高 400–1600；最多 60 个障碍物，至少保留 2 个出生点。开局自动补足，空间不足时按比例扩展。保存前可检测各出生点之间是否连通。</p></section>
 </section>
 <aside id="mapEditor" class="editor panel map-editor"><div class="panel-title"><h2 id="mapEditorTitle">创作地图</h2></div>
  <label for="mapName">地图名称</label><input id="mapName" maxlength="60" value="新地图">
  <div class="pair"><div><label for="mapWidth">宽度</label><input id="mapWidth" type="number" min="640" max="2400" value="1280"></div><div><label for="mapHeight">高度</label><input id="mapHeight" type="number" min="400" max="1600" value="800"></div></div>
  <button id="resizeMap" class="wide">应用尺寸并缩放地图</button>
  <label>画笔</label><div id="mapTools" class="mode-tabs"><button data-tool="wall" class="selected">画障碍</button><button data-tool="erase">删除障碍</button><button data-tool="spawn">出生点</button></div>
- <div id="spawnControls" hidden><label for="spawnIndex">移动出生点</label><select id="spawnIndex"><option value="0">01</option><option value="1">02</option><option value="2">03</option><option value="3">04</option><option value="4">05</option></select></div>
+ <div id="spawnControls" hidden>
+   <label for="spawnIndex">选择出生点后，点击地图放置</label>
+   <div class="count-control"><select id="spawnIndex"></select><button id="deleteSpawn">移除此点</button></div>
+ </div>
  <canvas id="mapEditorCanvas" width="640" height="400" aria-label="地图编辑器"></canvas>
  <p class="tip" id="mapHelp">拖动绘制矩形障碍，点击可添加 40×40 障碍。10 单位网格吸附。</p>
  <div class="editor-actions"><button id="undoMap">撤销</button><button id="checkMap">连通检测</button><button id="clearWalls">清空障碍</button><button id="saveMap" class="primary">保存地图</button></div>
@@ -111,10 +117,10 @@
   <section aria-labelledby="playerTitle">
     <h3 id="playerTitle"></h3>
     <dl id="playerStats"></dl>
-    <table id="matchups" aria-label="与各对手的命中对比">
+    <div class="opponent-list"><table id="matchups" aria-label="与各对手的命中对比">
       <thead><tr><th>对手</th><th>命中对方</th><th>被对方命中</th></tr></thead>
       <tbody id="opponents"></tbody>
-    </table>
+    </table></div>
     <p id="reportNote" class="tip"></p>
   </section>
 </dialog>
@@ -130,6 +136,6 @@
     <button id="restoreBackup" class="primary">完整恢复</button>
   </div>
 </dialog>
-<footer>Ricochet Lab　·　v0.5.0　·　数据保存在本机浏览器</footer>
+<footer>Ricochet Lab　·　v0.6.0　·　数据保存在本机浏览器</footer>
 <script type="module" src="./src/app.mjs"></script>
 </body></html>

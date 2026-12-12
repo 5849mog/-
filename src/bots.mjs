@@ -5,14 +5,12 @@ const unit=(x,y)=>{const d=Math.hypot(x,y)||1;return [x/d,y/d];};
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const segmentDist=(x,y,s)=>{const dx=s.x2-s.x1,dy=s.y2-s.y1,t=clamp(((x-s.x1)*dx+(y-s.y1)*dy)/(dx*dx+dy*dy||1),0,1);return Math.hypot(x-s.x1-t*dx,y-s.y1-t*dy);};
 const opponents=s=>(s.opponents||[s.opponent]).filter(t=>t&&t.hp>0);
-function expectedBulletRisk(s,x,y){
+function expectedBulletRisk(s,x,y,bullets){
  // Estimate closest approach using relative position and velocity over the short steering horizon.
  let risk=0;const self=s.self,dt=.3,tx=(x-self.x)/dt,ty=(y-self.y)/dt;
- for(const b of s.bullets){
+ for(const b of bullets){
   if(b.owner===self.id&&b.bounces===0)continue;
-  // Ignore distant bullets and estimate near-term relative motion.
   const dx=b.x-self.x,dy=b.y-self.y;
-  if(Math.hypot(dx,dy)>s.rules.bulletSpeed*.5+80)continue;
   const vx=b.vx-tx,vy=b.vy-ty,t=clamp(-(dx*vx+dy*vy)/(vx*vx+vy*vy||1),0,dt);
   const d=Math.hypot(dx+vx*t,dy+vy*t);
   if(d<50)risk+=(50-d)*2.5;
@@ -24,7 +22,10 @@ function expectedBulletRisk(s,x,y){
  * close waypoints scale down speed instead of overshooting a corner by 55 units.
  */
 function steer(s,target,aggression=1){
- const self=s.self,map=s.map,r=s.rules.tankRadius,near=opponents(s),range=s.rules.tankSpeed*.1;
+ const self=s.self,map=s.map,r=s.rules.tankRadius,range=s.rules.tankSpeed*.1;
+ // Distant objects cannot affect any local candidate. Cull once per decision.
+ const near=opponents(s).filter(t=>dist(self,t)<=range+Math.max(70,2*r+.1));
+ const bullets=s.bullets.filter(b=>dist(self,b)<=s.rules.bulletSpeed*.5+80);
  const start=dist(self,target),a0=Math.atan2(target.y-self.y,target.x-self.x);
  const maxStep=Math.max(1,Math.min(range,start)),baseSpeed=maxStep/range;
  let best=-Infinity,out=[0,0];
@@ -39,11 +40,11 @@ function steer(s,target,aggression=1){
   const mid={x:next.x,y:self.y};if(!pointFree(map,mid,r-.025))continue;
   if(near.some(t=>dist(next,t)<2*r+.1&&dist(next,t)<dist(self,t)-.1))continue;
   const progress=start-dist(next,target);
-  let score=progress*aggression*2.5-expectedBulletRisk(s,next.x,next.y);
+  let score=progress*aggression*2.5-expectedBulletRisk(s,next.x,next.y,bullets);
   // A real route takes priority over waiting, but evasion can still briefly stand still.
   if(start>30)score+=m*2.5;
   if(start>90&&m<.01)score-=5;
-  const enemyD=Math.min(...near.map(t=>dist(t,next)));if(enemyD<70)score-=(70-enemyD)*.3;
+  const enemyD=near.reduce((d,t)=>Math.min(d,dist(t,next)),Infinity);if(enemyD<70)score-=(70-enemyD)*.3;
   // Prefer forward motion when scores are tied; slight deterministic left/right bias breaks symmetry.
   score+=m*.03+(Math.sin(s.self.id*2.1+s.round*.37)*move.y)*.015;
   if(score>best+1e-8){best=score;out=[move.x,move.y];}
@@ -52,14 +53,14 @@ function steer(s,target,aggression=1){
 }
 function targetFor(s){return s.opponent?.hp>0?s.opponent:opponents(s)[0];}
 function retreatTarget(s,opponent){
- const {self,map,rules}=s,r=rules.tankRadius;
+ const {self,map,rules}=s,r=rules.tankRadius,others=opponents(s);
  const [ux,uy]=unit(self.x-opponent.x,self.y-opponent.y),a=Math.atan2(uy,ux);
  let best=null;
  // Retreat or flank only toward a legal point; never request a point outside the arena.
  for(let i=0;i<16;i++){
   const ang=a+i*Math.PI/8,p={x:clamp(self.x+Math.cos(ang)*180,r+2,map.width-r-2),y:clamp(self.y+Math.sin(ang)*180,r+2,map.height-r-2)};
   if(!pointFree(map,p,r+1))continue;
-  const separation=Math.min(...opponents(s).map(t=>dist(p,t))),clear=travelClear(map,self,p,r-.025);
+  const separation=others.reduce((d,t)=>Math.min(d,dist(p,t)),Infinity),clear=travelClear(map,self,p,r-.025);
   const value=separation+(clear?55:-25)-Math.abs(Math.atan2(Math.sin(ang-a),Math.cos(ang-a)))*8;
   if(!best||value>best.value)best={...p,value};
  }

@@ -7,9 +7,9 @@ import {MatchSeries} from './series.mjs';
 import {analyzeConnectivity} from './navigation.mjs';
 import {extractSource,csvRows} from './algorithm-source.mjs';
 import {PRESETS,validateMap,blankMap} from './maps.mjs';
-import {Library,validateBackup} from './storage.mjs';
+import {Library,validateBackup,validSavedCount} from './storage.mjs';
 import {AI_PROMPT} from './prompt.mjs';
-import {COLORS,drawMap,previewMap,renderArena} from './render.mjs';
+import {seatColor,drawMap,previewMap,renderArena} from './render.mjs';
 const $=id=>document.getElementById(id);
 const element=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
 const button=(text,fn,cls='')=>{const b=element('button',cls,text);b.onclick=fn;return b;};
@@ -28,14 +28,19 @@ const botInfo={
  bank:{name:BOT_NAMES.bank,description:'扫描反弹射击角度，寻找间接命中机会。',tags:'弹道预测 · 折射'},
  guard:{name:BOT_NAMES.guard,description:'控制交战距离，兼顾躲避与反弹射击。',tags:'防守 · 距离控制'}
 };
-const defaultSeats=['human','bank','pursuit','guard','bank'];
+const defaultSeat=i=>i===0?'human':['bank','pursuit','guard'][(i-1)%3];
+const seatName=(seats,i)=>String(i+1).padStart(2,'0')+' · '+seats[i].name;
+const pageSize=10;
+let seatPage=0;
 const settingIds=['seed','wins','speed','roundTime','batch'];
 const defaults=Object.fromEntries(settingIds.map(id=>[id,$(id).value]));
 let playerCount,seats,mapKey,swapped;
 function loadSettings(){
  const saved=library.data.settings;
- playerCount=[2,3,4,5].includes(saved.playerCount)?saved.playerCount:2;
- seats=defaultSeats.map((v,i)=>Array.isArray(saved.seats)&&typeof saved.seats[i]==='string'?saved.seats[i]:v);
+ const stored=Array.isArray(saved.seats)?saved.seats:[];
+ playerCount=validSavedCount(saved)?saved.playerCount:2;
+ seats=Array.from({length:Math.max(playerCount,stored.length)},(_,i)=>typeof stored[i]==='string'?stored[i]:defaultSeat(i));
+ seatPage=0;
  mapKey=typeof saved.mapKey==='string'?saved.mapKey:'classic';
  swapped=null;
  for(const id of settingIds){
@@ -83,7 +88,8 @@ function persistSettings(){
 }
 const available=k=>k==='human'||Object.hasOwn(botInfo,k)||library.data.algorithms.some(a=>'custom:'+a.id===k);
 function validateSettings(){
- seats=seats.map((key,i)=>available(key)?key:defaultSeats[i]);
+ while(seats.length<playerCount)seats.push(defaultSeat(seats.length));
+ seats=seats.map((key,i)=>available(key)?key:defaultSeat(i));
  let seen=false;seats=seats.map(k=>{if(k==='human'){if(seen)return 'bank';seen=true;}return k;});
  if(!PRESETS.some(p=>p.id===mapKey)&&!library.data.maps.some(m=>mapKey==='custom:'+m.id))mapKey='classic';
 }
@@ -97,19 +103,31 @@ function selected(button,active){
 function updateSpeedAvailability(){const human=running?humanId>=0:seats.slice(0,playerCount).includes('human');for(const o of $('speed').options)if(['8','16','max'].includes(o.value))o.disabled=human;if(human&&['8','16','max'].includes($('speed').value))$('speed').value='1';}
 function refreshConfig(){
  validateSettings();
+ $('playerCount').value=String(playerCount);
  $('countTabs').querySelectorAll('button').forEach(b=>selected(b,Number(b.dataset.count)===playerCount));
  $('mapSelect').replaceChildren(...PRESETS.map(p=>option(p.id,p.name+' · '+p.width+'×'+p.height)),...library.data.maps.map(p=>option('custom:'+p.id,p.name+' · 自定义')));
  $('mapSelect').value=mapKey;
- $('seatControls').replaceChildren();
- for(let i=0;i<playerCount;i++){
-  const row=element('div','seat-row'),label=element('span','seat-number',String(i+1).padStart(2,'0'));label.style.color=COLORS[i];
-  const select=element('select');select.setAttribute('aria-label','席位 '+(i+1)+' 控制器');select.append(option('human','人类玩家'),...Object.keys(botInfo).map(k=>option(k,botInfo[k].name)),...library.data.algorithms.map(a=>option('custom:'+a.id,(a.favorite?'★ ':'')+a.name)));select.value=seats[i];
-  select.onchange=()=>{if(select.value==='human')swapped={index:i,bot:seats[i]};seats[i]=select.value;if(select.value==='human')seats=seats.map((k,j)=>j!==i&&k==='human'?'bank':k);applyConfig();};row.append(label,select);$('seatControls').append(row);
- }
+ const pages=Math.ceil(playerCount/pageSize);
+ seatPage=Math.min(seatPage,pages-1);
+ const picker=$('seatPage');
+ picker.hidden=pages===1;
+ picker.replaceChildren();
+ for(let i=0;i<pages;i++)picker.append(option(String(i),'席位 '+(i*pageSize+1)+' – '+Math.min(playerCount,(i+1)*pageSize)+' / '+playerCount));
+ picker.value=String(seatPage);
+ renderSeats();
  const hasHuman=seats.slice(0,playerCount).includes('human');
  selected($('humanAI'),hasHuman);selected($('allAI'),!hasHuman);
  $('batch').disabled=hasHuman;$('batchField').hidden=hasHuman;rulesBrief();updateSpeedAvailability();
 }
+function renderSeats(){
+ $('seatControls').replaceChildren();
+ for(let i=seatPage*pageSize;i<Math.min(playerCount,(seatPage+1)*pageSize);i++){
+  const row=element('div','seat-row'),label=element('span','seat-number',String(i+1).padStart(2,'0'));label.style.color=seatColor(i);
+  const select=element('select');select.setAttribute('aria-label','席位 '+(i+1)+' 控制器');select.append(option('human','人类玩家'),...Object.keys(botInfo).map(k=>option(k,botInfo[k].name)),...library.data.algorithms.map(a=>option('custom:'+a.id,(a.favorite?'★ ':'')+a.name)));select.value=seats[i];
+  select.onchange=()=>{if(select.value==='human')swapped={index:i,bot:seats[i]};seats[i]=select.value;if(select.value==='human')seats=seats.map((k,j)=>j!==i&&k==='human'?'bank':k);applyConfig();};row.append(label,select);$('seatControls').append(row);
+ }
+}
+$('seatPage').onchange=()=>{seatPage=Number($('seatPage').value);renderSeats();$('seatControls').scrollTop=0;};
 function applyConfig(){refreshConfig();persistSettings();previewIdle();}
 function refreshCounts(){
  write($('algorithmCount'),Object.keys(botInfo).length+library.data.algorithms.length);
@@ -124,7 +142,20 @@ function view(id){
 }
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>view(b.dataset.view));
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>view(b.dataset.go));
-$('countTabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{playerCount=Number(b.dataset.count);applyConfig();});
+function setCount(n){
+ const input=$('playerCount');
+ if(!Number.isSafeInteger(n)||n<2||n>0xffffffff){
+  input.value=String(playerCount);toast('请填写至少为 2 且浏览器能表示的整数人数',true);return;
+ }
+ if(n>256&&n>playerCount&&!confirm('将创建 '+n+' 个席位，可能使浏览器变慢或耗尽内存。继续吗？')){
+  input.value=String(playerCount);return;
+ }
+ if(n===playerCount){input.value=String(playerCount);return;}
+ playerCount=n;seatPage=0;applyConfig();
+}
+$('countTabs').querySelectorAll('button').forEach(b=>b.onclick=()=>setCount(Number(b.dataset.count)));
+$('playerCount').onchange=()=>setCount(Number($('playerCount').value));
+$('playerCount').onkeydown=e=>{if(e.key==='Enter')e.target.blur();};
 $('allAI').onclick=()=>{
  const active=seats.slice(0,playerCount),i=active.indexOf('human');
  if(i<0)return;
@@ -151,15 +182,19 @@ function getSeed(){const n=Number($('seed').value);return Number.isFinite(n)?Mat
 function roster(){return seats.slice(0,playerCount).map(key=>({key,...info(key)}));}
 function rules(){return {roundsToWin:Number($('wins').value),roundTime:Number($('roundTime').value)};}
 function previewIdle(){
+ $('arenaSize').hidden=true;
  if(running)return;
  arena=new Arena({playerCount,seed:getSeed(),map:selectedMap(),rules:rules()});
+ const base=mapInfo(mapKey).map;
+ $('arenaSize').hidden=playerCount<=base.spawns.length;
+ write($('arenaSize'),'自动补足 '+Math.max(0,playerCount-base.spawns.length)+' 个出生点 · 首局 '+arena.map.width+' × '+arena.map.height);
  activeSeats=roster();
  humanId=activeSeats.findIndex(s=>s.kind==='human');
  document.body.classList.toggle('spectator',humanId<0);
  outcome='';lastControllers=[];effects=[];hud.reset();
  refresh();redraw();
 }
-function addToRoster(key){let i=seats.slice(0,playerCount).findIndex(k=>k!=='human'&&!k.startsWith('custom:'));if(i<0)i=seats.slice(0,playerCount).findIndex(k=>k!=='human');if(i<0)i=playerCount-1;seats[i]=key;applyConfig();view('arenaView');toast('已加入席位 '+(i+1)+'，新对局生效');}
+function addToRoster(key){let i=seats.slice(0,playerCount).findIndex(k=>k!=='human'&&!k.startsWith('custom:'));if(i<0)i=seats.slice(0,playerCount).findIndex(k=>k!=='human');if(i<0)i=playerCount-1;seats[i]=key;seatPage=Math.floor(i/pageSize);applyConfig();view('arenaView');toast('已加入席位 '+(i+1)+'，新对局生效');}
 function setMap(key){mapKey=key;applyConfig();view('arenaView');toast('已选择地图，新对局生效');}
 function statForBuiltin(key){
  let games=0,wins=0;for(const h of library.data.history){games+=h.seats.filter(s=>s.key===key).length;if(h.winner!==null&&h.seats[h.winner].key===key)wins++;}return {games,wins};
@@ -209,12 +244,12 @@ async function testSource(source,arena){
  }finally{controller.dispose();}
 }
 $('testAlgorithm').onclick=async()=>{
- const b=$('testAlgorithm'),draft=$('source').value;b.disabled=true;notice('algorithmNotice','正在独立 Worker 中验证 2 方及 5 方连续决策…');
+ const b=$('testAlgorithm'),draft=$('source').value,size=Math.max(5,playerCount);b.disabled=true;notice('algorithmNotice','正在独立 Worker 中验证 2 方及 '+size+' 方连续决策…');
  try{
   const source=unwrapCode($('source').value);if(!source)throw new Error('请先输入代码');
   const a=await testSource(source,new Arena({playerCount:2,seed:1}));
-  const z=await testSource(source,new Arena({playerCount:5,map:PRESETS[3],seed:1}));
-  if(draft===$('source').value)notice('algorithmNotice','试运行通过：'+(a.decisions+z.decisions)+' 次连续决策，最长往返 '+Math.max(a.maxMs,z.maxMs)+'ms。五方动作：'+JSON.stringify(z.action));
+  const z=await testSource(source,new Arena({playerCount:size,map:PRESETS[3],seed:1}));
+  if(draft===$('source').value)notice('algorithmNotice','试运行通过：'+(a.decisions+z.decisions)+' 次连续决策，最长往返 '+Math.max(a.maxMs,z.maxMs)+'ms。'+size+' 方动作：'+JSON.stringify(z.action));
  }catch(e){if(draft===$('source').value)notice('algorithmNotice','试运行失败：'+e.message,true);}finally{b.disabled=false;}
 };
 $('saveAlgorithm').onclick=()=>attempt(()=>{
@@ -244,14 +279,29 @@ function renderMaps(){
   previewMap(thumb,m.map);const actions=element('div','card-actions');
   actions.append(button(m.custom?'编辑':'改编',()=>openMap(m.custom?m:{map:{...m.map,name:m.name+' 改编'}})));
   if(m.custom)actions.append(button('删除',()=>{if(confirm('删除地图「'+m.name+'」？'))attempt(()=>{library.remove('maps',m.id);if(mapId===m.id)editMap();refreshCounts();renderMaps();applyConfig();});}));
-  actions.append(button('使用',()=>setMap(m.key),'primary'));card.append(top,thumb,element('p','',m.map.width+'×'+m.map.height+' · '+m.map.walls.length+' 障碍 · 5 出生点'),element('p','',m.description||'自定义地图'),actions);list.append(card);
+  actions.append(button('使用',()=>setMap(m.key),'primary'));card.append(top,thumb,element('p','',m.map.width+'×'+m.map.height+' · '+m.map.walls.length+' 障碍 · '+m.map.spawns.length+' 出生点'),element('p','',m.description||'自定义地图'),actions);list.append(card);
  }
 }
 $('newMap').onclick=()=>openMap();
 $('mapSearch').oninput=renderMaps;$('mapFilter').onchange=renderMaps;
 function pushUndo(){undoStack.push(structuredClone(editingMap));if(undoStack.length>30)undoStack.shift();}
+function spawnOptions(){
+ const picker=$('spawnIndex'),n=editingMap.spawns.length;
+ if(picker.options.length!==n+1){
+  const old=picker.value;
+  picker.replaceChildren(...editingMap.spawns.map((_,i)=>option(String(i),'出生点 '+(i+1))),option('add','＋ 新增出生点'));
+  picker.value=old==='add'?'add':String(Math.min(Number(old)||0,n-1));
+ }
+ $('deleteSpawn').disabled=n<=2||picker.value==='add';
+}
+$('spawnIndex').onchange=spawnOptions;
+$('deleteSpawn').onclick=()=>attempt(()=>{
+ const index=Number($('spawnIndex').value);
+ changeMap({...editingMap,spawns:editingMap.spawns.filter((_,i)=>i!==index)});
+},mapError);
 function drawEditor(){
  if(currentView!=='mapsView')return;
+ spawnOptions();
  const c=$('mapEditorCanvas');if(c.width!==editingMap.width||c.height!==editingMap.height){c.width=editingMap.width;c.height=editingMap.height;}c.style.aspectRatio=editingMap.width+'/'+editingMap.height;const ctx=c.getContext('2d');drawMap(ctx,editingMap,{spawns:true,preview:true});
  if(drag){const w=dragRect(drag.start,drag.end);ctx.fillStyle='#93e0c544';ctx.strokeStyle='#93e0c5';ctx.lineWidth=3;ctx.fillRect(w.x,w.y,w.w,w.h);ctx.strokeRect(w.x,w.y,w.w,w.h);}
  $('undoMap').disabled=undoStack.length===0;
@@ -264,13 +314,13 @@ function dragRect(a,b){
 }
 function changeMap(next){const value=validateMap({...next,name:$('mapName').value||'新地图'});pushUndo();mapDirty=true;editingMap=value;drawEditor();notice('mapNotice','地图数据有效，保存后进入地图库。');}
 function mapError(e){notice('mapNotice',e.message,true);drawEditor();}
-$('mapTools').querySelectorAll('button').forEach(b=>b.onclick=()=>{mapTool=b.dataset.tool;$('mapTools').querySelectorAll('button').forEach(x=>x.classList.toggle('selected',x===b));$('spawnControls').hidden=mapTool!=='spawn';$('mapHelp').textContent=mapTool==='wall'?'拖动绘制矩形障碍，点击添加 40×40 障碍。10 单位网格吸附。':mapTool==='erase'?'点击障碍物即可删除。':'选择出生点编号，然后点击地图上的新位置。';});
+$('mapTools').querySelectorAll('button').forEach(b=>b.onclick=()=>{mapTool=b.dataset.tool;$('mapTools').querySelectorAll('button').forEach(x=>x.classList.toggle('selected',x===b));$('spawnControls').hidden=mapTool!=='spawn';$('mapHelp').textContent=mapTool==='wall'?'拖动绘制矩形障碍，点击添加 40×40 障碍。10 单位网格吸附。':mapTool==='erase'?'点击障碍物即可删除。':'选择编号移动出生点，或选「新增出生点」连续添加。';});
 const mapCanvas=$('mapEditorCanvas');
 mapCanvas.addEventListener('pointerdown',e=>{
  if(drag)return;const p=worldPoint(e);
  if(mapTool==='wall'){drag={id:e.pointerId,start:p,end:p};mapCanvas.setPointerCapture(e.pointerId);drawEditor();}
  else if(mapTool==='erase'){const walls=editingMap.walls;const i=walls.findLastIndex(w=>p.x>=w.x&&p.x<=w.x+w.w&&p.y>=w.y&&p.y<=w.y+w.h);if(i>=0)attempt(()=>changeMap({...editingMap,walls:walls.filter((_,j)=>i!==j)}),mapError);}
- else attempt(()=>{const next=structuredClone(editingMap);next.spawns[Number($('spawnIndex').value)]=p;changeMap(next);},mapError);
+ else attempt(()=>{const next=structuredClone(editingMap);const v=$('spawnIndex').value;next.spawns[v==='add'?next.spawns.length:Number(v)]=p;changeMap(next);},mapError);
 });
 mapCanvas.addEventListener('pointermove',e=>{if(drag?.id===e.pointerId){drag.end=worldPoint(e);drawEditor();}});
 mapCanvas.addEventListener('pointerup',e=>{if(drag?.id!==e.pointerId)return;const {start}=drag,end=worldPoint(e);drag=null;let w=dragRect(start,end);if(start.x===end.x&&start.y===end.y)w={x:Math.max(0,Math.min(editingMap.width-40,start.x-20)),y:Math.max(0,Math.min(editingMap.height-40,start.y-20)),w:40,h:40};attempt(()=>changeMap({...editingMap,walls:[...editingMap.walls,w]}),mapError);});
@@ -278,7 +328,7 @@ for(const name of ['pointercancel','lostpointercapture'])mapCanvas.addEventListe
 $('resizeMap').onclick=()=>attempt(()=>{const width=Number($('mapWidth').value),height=Number($('mapHeight').value),sx=width/editingMap.width,sy=height/editingMap.height;changeMap({...editingMap,width,height,walls:editingMap.walls.map(w=>({x:w.x*sx,y:w.y*sy,w:w.w*sx,h:w.h*sy})),spawns:editingMap.spawns.map(p=>({x:Math.max(30,Math.min(width-30,p.x*sx)),y:Math.max(30,Math.min(height-30,p.y*sy))}))});},mapError);
 $('undoMap').onclick=()=>{if(undoStack.length){editingMap=undoStack.pop();$('mapWidth').value=editingMap.width;$('mapHeight').value=editingMap.height;drawEditor();notice('mapNotice','已撤销');}};
 $('clearWalls').onclick=()=>attempt(()=>changeMap({...editingMap,walls:[]}),mapError);
-function connectivityMessage(map){const check=analyzeConnectivity(map);return check.connected?{text:'全部五个出生点通过连通检测。',error:false}:{text:'可能存在不连通区域：'+check.groups.map(g=>g.join('/')).join(' | ')+'。狭窄通道可能导致网格检测误判。',error:true};}
+function connectivityMessage(map){const check=analyzeConnectivity(map);return check.connected?{text:'全部 '+map.spawns.length+' 个出生点通过连通检测。',error:false}:{text:'可能存在不连通区域：'+check.groups.map(g=>g.join('/')).join(' | ')+'。狭窄通道可能导致网格检测误判。',error:true};}
 $('checkMap').onclick=()=>attempt(()=>{const r=connectivityMessage(editingMap);notice('mapNotice',r.text,r.error);},mapError);
 $('saveMap').onclick=()=>attempt(()=>{const map=validateMap({...editingMap,name:$('mapName').value});const check=connectivityMessage(map);const row=library.saveMap({id:mapId||undefined,map});editMap(row);notice('mapNotice','地图已保存。'+check.text,check.error);refreshCounts();renderMaps();refreshConfig();previewIdle();},mapError);
 $('exportMap').onclick=()=>attempt(()=>download(filename($('mapName').value)+'.json',JSON.stringify(validateMap({...editingMap,name:$('mapName').value}),null,2)),mapError);
@@ -289,7 +339,7 @@ function reuseConfig(h){
  let key=h.mapKey||PRESETS.find(p=>p.name===h.map)?.id||library.data.maps.find(m=>m.name===h.map)?.id;
  if(key&&!PRESETS.some(p=>p.id===key)&&!library.data.maps.some(m=>'custom:'+m.id===key)){const found=library.data.maps.find(m=>m.id===key);key=found?'custom:'+found.id:null;}
  if(!key){toast('原地图已不存在，无法完整复用。',true);return;}
- playerCount=h.seats.length;seats=[...h.seats.map(s=>s.key),...defaultSeats.slice(playerCount)];mapKey=key;
+ playerCount=h.seats.length;seats=h.seats.map(s=>s.key);seatPage=0;swapped=null;mapKey=key;
  if(h.seed!==null)$('seed').value=h.seed;
  if([...$('wins').options].some(o=>Number(o.value)===h.roundsToWin))$('wins').value=h.roundsToWin;
  if([...$('roundTime').options].some(o=>Number(o.value)===h.roundTime))$('roundTime').value=h.roundTime;
@@ -303,8 +353,9 @@ function renderHistory(append=false){
  const list=$('historyList');if(!append||list.children[0]?.dataset.match!==library.data.history[0]?.id)list.replaceChildren();
  if(!library.data.history.length)list.append(element('div','library-empty','暂无已完成比赛。'));
  for(const h of library.data.history.slice(append?list.children.length:0,historyLimit)){
-  const card=element('article','library-card history-card');card.dataset.match=h.id;card.append(element('h3','',h.map+' · '+h.seats.length+' 方混战'),element('p','',new Date(h.date).toLocaleString('zh-CN')+(h.seed!==null?' · 种子 '+h.seed:'')),element('p','winner',h.winner===null?'比赛平局':'冠军 · '+h.seats[h.winner].name));
-  h.seats.forEach((s,i)=>{const row=element('div','history-line');row.append(element('span','',String(i+1).padStart(2,'0')+' · '+s.name),element('span','score-count',String(h.score[i])));row.style.color=COLORS[i];card.append(row);});
+  const card=element('article','library-card history-card');card.dataset.match=h.id;card.append(element('h3','',h.map+' · '+h.seats.length+' 方混战'),element('p','',new Date(h.date).toLocaleString('zh-CN')+(h.seed!==null?' · 种子 '+h.seed:'')),element('p','winner',h.winner===null?'比赛平局':'冠军 · '+seatName(h.seats,h.winner)));
+  const players=element('div','history-players');card.append(players);
+  h.seats.forEach((s,i)=>{const row=element('div','history-line');row.append(element('span','',String(i+1).padStart(2,'0')+' · '+s.name),element('span','score-count',String(h.score[i])));row.style.color=seatColor(i);players.append(row);});
   const actions=element('div','card-actions');
   actions.append(button('复用配置',()=>reuseConfig(h)));
   if(h.rounds?.length){
@@ -337,12 +388,12 @@ function openReport(matches){
  const dialog=$('report'),game=$('reportGame'),scope=$('reportRound'),metric=$('reportMetric');
  const bars=$('reportBars');
  let match,round,rows,selected=0;
- const name=i=>String(i+1).padStart(2,'0')+' · '+match.seats[i].name;
+ const name=i=>seatName(match.seats,i);
  function showPlayer(i){
   selected=i;
   [...bars.children].forEach((bar,j)=>bar.setAttribute('aria-pressed',String(i===j)));
   const p=rows[i];
-  write($('playerTitle'),name(i));$('playerTitle').style.color=COLORS[i];
+  write($('playerTitle'),name(i));$('playerTitle').style.color=seatColor(i);
   const items=[
    ['命中率',percent(p.accuracy)],['命中 / 射击',p.hits+' / '+p.shots],
    ['淘汰',p.kills],round?['剩余生命',p.hp+' HP']:['胜局',p.wins]
@@ -360,18 +411,19 @@ function openReport(matches){
   $('opponents').replaceChildren();
   if(p.against)rows.forEach((other,j)=>{
    if(i===j)return;
-   const tr=element('tr'),who=element('th','',name(j));who.style.color=COLORS[j];who.scope='row';
-   tr.append(who,element('td','',p.against[j]),element('td','',other.against[i]));$('opponents').append(tr);
+   const tr=element('tr'),who=element('th','',name(j));who.style.color=seatColor(j);who.scope='row';
+   tr.append(who,element('td','',p.against[j]??0),element('td','',other.against[i]??0));$('opponents').append(tr);
   });
   write($('reportNote'),p.against?'承伤包含自伤。净伤害 = 命中对手次数 − 承伤。时间按模拟时钟计算。':'旧档案仅显示当时记录的指标。');
  }
  function chart(){
   const key=metric.value,[,hint,format=decimal]=metrics[key],signed=key==='net';
-  const limit=format===percent?100:Math.max(1,...rows.map(p=>Math.abs(p[key]??0)));
-  bars.replaceChildren(...rows.map((p,i)=>{
+  const limit=format===percent?100:rows.reduce((m,p)=>Math.max(m,Math.abs(p[key]??0)),1);
+  bars.replaceChildren();
+  rows.forEach((p,i)=>{
    const row=button('',()=>showPlayer(i),'compare'),track=element('span','bar-track'),fill=element('i');
    const value=p[key],width=Math.abs(value??0)/limit*(signed?50:100);
-   row.style.setProperty('--seat',COLORS[i]);
+   row.style.setProperty('--seat',seatColor(i));
    track.classList.toggle('signed',signed);
    fill.style.width=width+'%';fill.style.left=(signed?50-(value<0?width:0):0)+'%';
    track.append(fill);
@@ -382,8 +434,8 @@ function openReport(matches){
    const number=element('strong','',format(value));
    if(key==='accuracy')number.append(element('small','',p.hits+' / '+p.shots));
    row.append(label,track,number);
-   return row;
-  }));
+   bars.append(row);
+  });
   write($('reportHint'),'点击选手查看个人数据。'+hint);
   showPlayer(selected);
  }
@@ -395,7 +447,7 @@ function openReport(matches){
   metric.value=keys.includes(previous)?previous:'accuracy';
   const result=round||match;
   write($('reportSummary'),match.map+' · '+seconds(result.ticks*DT)+' · '+
-   (result.winner===null?'平局':name(result.winner)+' 获胜')+(round?'':' · '+match.score.join(' : ')));
+   (result.winner===null?'平局':name(result.winner)+' 获胜')+(round||rows.length>8?'':' · '+match.score.join(' : ')));
   chart();
  }
  function changeMatch(){
@@ -546,9 +598,9 @@ function human(){const k=input.keys,t=arena.tanks[humanId];return {moveX:input.m
 function tick(aiActions){
  const events=arena.step(activeSeats.map((s,i)=>arena.tanks[i].hp<=0?EMPTY_ACTION:s.kind==='human'?human():aiActions[i]||EMPTY_ACTION));
  for(const e of events){
-  if(e.type==='hit'){if(!fastMode()&&!reducedMotion?.matches)effects.push({x:e.x,y:e.y,color:COLORS[e.id],life:.34});log((e.id+1)+'号被命中'+(e.owner===e.id?' · 反弹自伤':''));}
+  if(e.type==='hit'){if(!fastMode()&&!reducedMotion?.matches)effects.push({x:e.x,y:e.y,color:seatColor(e.id),life:.34});log((e.id+1)+'号被命中'+(e.owner===e.id?' · 反弹自伤':''));}
   if(e.type==='elimination')log((e.id+1)+'号 '+activeSeats[e.id].name+' 淘汰');
-  if(e.type==='roundOver'||e.type==='matchOver'){log(e.winner===null?'平局':activeSeats[e.winner].name+' 赢得'+(e.type==='matchOver'?'比赛':'本局'));series?.captureRound(arena,controllers.flatMap((c,i)=>c?.failed?[i]:[]));if(e.type==='matchOver')saveCompletedMatch();roundDelay=$('speed').value==='max' ? .04 : 1.7;}
+  if(e.type==='roundOver'||e.type==='matchOver'){log(e.winner===null?'平局':seatName(activeSeats,e.winner)+' 赢得'+(e.type==='matchOver'?'比赛':'本局'));series?.captureRound(arena,controllers.flatMap((c,i)=>c?.failed?[i]:[]));if(e.type==='matchOver')saveCompletedMatch();roundDelay=$('speed').value==='max' ? .04 : 1.7;}
  }
  if(effects.length)effects=effects.filter(e=>(e.life-=DT)>0);
 }
@@ -586,8 +638,8 @@ function saveCompletedMatch(){
 function finish(){
  saveCompletedMatch();
  if(!series.done){launchMatch(series.nextSeed);return;}
- endSession(series.total>1?'连战完成':arena.winner===null?'比赛平局':activeSeats[arena.winner].name+' 获胜',
-  series.total>1?series.completed+' 场 · 已保存 '+savedMatches+' 场':arena.score.join(' : ')+' · 共 '+arena.round+' 局');
+ endSession(series.total>1?'连战完成':arena.winner===null?'比赛平局':seatName(activeSeats,arena.winner)+' 获胜',
+  series.total>1?series.completed+' 场 · 已保存 '+savedMatches+' 场':(arena.playerCount>8?arena.playerCount+' 方':arena.score.join(' : '))+' · 共 '+arena.round+' 局');
  if(savedMatches!==series.completed)toast('部分档案未保存，请手动导出评测结果',true);
 }
 function loop(now){
@@ -604,20 +656,20 @@ function loop(now){
    acc=maxSpeed?DT*240:Math.min(DT*24,acc+elapsed*speed);
    const budget=performance.now()+(maxSpeed?10:7);let steps=0;
    while(acc>=DT&&steps++<240&&arena.status==='running'&&performance.now()<budget){
-    const actions=gate.poll(arena);
+    const actions=gate.poll(arena,budget);
     if(!actions){acc=Math.min(acc,DT*DECISION_TICKS);break;}
     tick(actions);acc-=DT;
    }
    // Begin the next shared decision at its boundary, leaving the frame interval for workers.
    if(arena.status==='running'&&arena.roundTick%DECISION_TICKS===0&&
-      controllers.some(c=>c?.kind==='custom'&&!c.failed)&&performance.now()<budget)gate.poll(arena);
+      controllers.some(c=>c?.kind==='custom'&&!c.failed)&&performance.now()<budget)gate.poll(arena,budget);
   }
  }
  const changed=round!==arena.round||previous!==arena.tick;
  if(currentView==='arenaView'){
   const fast=fastMode();
   if(dirty||(!fast&&changed)){
-   renderArena(canvas,arena,effects);dirty=false;
+   renderArena(canvas,arena,effects,humanId);dirty=false;
   }
   if(running&&!paused){
    if(!fast&&(round!==arena.round||now-lastRefresh>=150||(arena.status!=='running'&&changed))){

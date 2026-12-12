@@ -18,14 +18,14 @@ export function validateMap(raw,{radius=17}={}){
   if(!v||!['x','y','w','h'].every(k=>isNumber(v[k]))||v.w<12||v.h<12||v.x<0||v.y<0||v.x+v.w>width||v.y+v.h>height)throw new Error('障碍 '+(i+1)+' 超出边界或小于 12 单位');
   return {x:v.x,y:v.y,w:v.w,h:v.h};
  });
- if(!Array.isArray(raw.spawns)||raw.spawns.length!==5)throw new Error('需要 5 个出生点，以支持 2–5 方对局');
+ if(!Array.isArray(raw.spawns)||raw.spawns.length<2)throw new Error('至少需要 2 个出生点');
  const spawns=raw.spawns.map((p,i)=>{
   const pad=radius+12;
   if(!p||!isNumber(p.x)||!isNumber(p.y)||p.x<pad||p.y<pad||p.x>width-pad||p.y>height-pad)throw new Error('出生点 '+(i+1)+' 距边界太近');
   if(walls.some(w=>Math.hypot(p.x-clamp(p.x,w.x,w.x+w.w),p.y-clamp(p.y,w.y,w.y+w.h))<pad))throw new Error('出生点 '+(i+1)+' 距障碍太近');
   return {x:p.x,y:p.y};
  });
- for(let i=0;i<5;i++)for(let j=0;j<i;j++)if(Math.hypot(spawns[i].x-spawns[j].x,spawns[i].y-spawns[j].y)<radius*2+30)throw new Error('出生点 '+(i+1)+' 与 '+(j+1)+' 太近');
+ for(let i=0;i<spawns.length;i++)for(let j=0;j<i;j++)if(Math.hypot(spawns[i].x-spawns[j].x,spawns[i].y-spawns[j].y)<radius*2+30)throw new Error('出生点 '+(i+1)+' 与 '+(j+1)+' 太近');
  return {name:String(raw.name||'自定义地图').trim().slice(0,60)||'自定义地图',width,height,walls,spawns};
 }
 export function blankMap(width=1280,height=800){return {name:'新地图',width,height,walls:[],spawns:corners(width,height)};}

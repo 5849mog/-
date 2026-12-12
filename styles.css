@@ -250,3 +250,13 @@ textarea{resize:vertical;display:block;min-height:85px}
  #playerStats{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
  #playerStats dd{font-size:14px}
 }
+
+/* Additional seats stay accessible without shifting the arena. */
+.count-control{display:flex;align-items:center;gap:10px;margin-top:12px}
+.count-control label{margin:0}
+.count-control #playerCount{margin-left:auto;width:46%;text-align:center}
+.count-tabs{margin:7px 0 12px}
+#seatPage{margin-bottom:5px;color:var(--accent)}
+#seatControls,#seriesStandings,#seatStats,#reportBars{max-height:270px;overflow:auto}
+#scoreboard{grid-auto-columns:minmax(min(20%,120px),1fr);overflow-x:auto;scrollbar-width:thin}
+.history-players,#report .opponent-list{max-height:240px;overflow:auto}

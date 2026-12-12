@@ -2,6 +2,7 @@
  * Ricochet Lab — deterministic, DOM-independent simulation.
  * Coordinate system: +x right, +y down; angles in radians, clockwise.
  */
+import {fitArena} from './spawns.mjs';
 import {validateMap, presetMap} from "./maps.mjs";
 export const VERSION = 2;
 export const DT = 1 / 60;
@@ -93,9 +94,35 @@ export function traceShot(map,x,y,angle,{distance=1200,bounces=3,radius=RULES.bu
 export function lineClear(map,x,y,tx,ty,r=0) {
   return !wallImpact(map,x,y,tx-x,ty-y,r);
 }
+// One index per tick. Entries reference moving tanks, so queries include the
+// maximum displacement since insertion. Exact tests still decide collisions.
+function nearbyTanks(tanks,r,width){
+ if(tanks.length<20)return ()=>tanks;
+ const drift=r.tankSpeed*DT,cell=Math.max(64,2*r.tankRadius+drift),stride=Math.ceil(width/cell);
+ const bins=new Map();
+ for(const t of tanks){
+  if(t.hp<=0)continue;
+  const k=Math.floor(t.y/cell)*stride+Math.floor(t.x/cell);
+  if(!bins.has(k))bins.set(k,[]);
+  bins.get(k).push(t);
+ }
+ return (x,y,range)=>{
+  const d=range+drift;
+  if(d>cell*3)return tanks;
+  const result=[];
+  const left=Math.max(0,Math.floor((x-d)/cell)),right=Math.min(stride-1,Math.floor((x+d)/cell));
+  for(let j=Math.max(0,Math.floor((y-d)/cell));j<=Math.floor((y+d)/cell);j++){
+   for(let i=left;i<=right;i++){
+    const bin=bins.get(j*stride+i);
+    if(bin)result.push(...bin);
+   }
+  }
+  return result;
+ };
+}
 export class Arena {
   constructor({seed=1,rules={},playerCount=2,map=null,spawnOffset=0}={}) {
-    if(!Number.isInteger(playerCount)||playerCount<2||playerCount>5)throw new RangeError("playerCount must be 2–5");
+    if(!Number.isSafeInteger(playerCount)||playerCount<2)throw new RangeError("参赛人数必须为至少 2 的整数");
     this.playerCount=playerCount;
     const offset=Number(spawnOffset);this.spawnOffset=Number.isFinite(offset)?((Math.trunc(offset)%playerCount)+playerCount)%playerCount:0;
     this.rules={...RULES,...rules};
@@ -110,7 +137,8 @@ export class Arena {
   startRound(){
     this.round++;
     const seed=(this.seed+Math.imul(this.round-1,2654435761))>>>0;
-    this.map=this.fixedMap?{...structuredClone(this.fixedMap),seed,variant:0}:createMap(seed);
+    const base=this.fixedMap?{...structuredClone(this.fixedMap),seed,variant:0}:createMap(seed);
+    this.map=fitArena(base,this.playerCount,this.rules.tankRadius);
     this.rules.width=this.map.width;this.rules.height=this.map.height;
     // Rotating assignments make all seats visit each active spawn over successive rounds.
     this.tanks=Array.from({length:this.playerCount},(_,id)=>{
@@ -130,7 +158,13 @@ export class Arena {
     const self=this.tanks[id];
     if(!self)throw new RangeError("Invalid tank id");
     const opponents=this.tanks.filter(t=>t.id!==id);
-    const nearest=[...opponents].sort((a,b)=>(b.hp>0)-(a.hp>0)||Math.hypot(a.x-self.x,a.y-self.y)-Math.hypot(b.x-self.x,b.y-self.y)||a.id-b.id)[0];
+    let nearest=null,best=Infinity;
+    for(const t of opponents){
+      if(t.hp<=0)continue;
+      const d=Math.hypot(t.x-self.x,t.y-self.y);
+      if(d<best){nearest=t;best=d;}
+    }
+    if(!nearest)nearest=opponents.reduce((a,b)=>Math.hypot(a.x-self.x,a.y-self.y)<=Math.hypot(b.x-self.x,b.y-self.y)?a:b);
     return {apiVersion:VERSION,tick:this.tick,roundTick:this.roundTick,dt:DT,round:this.round,
       playerCount:this.playerCount,aliveCount:this.tanks.filter(t=>t.hp>0).length,
       timeLeft:Math.max(0,this.rules.roundTime-this.roundTick*DT),seed:this.map.seed,
@@ -142,6 +176,9 @@ export class Arena {
     if(this.status!=='running')return [];
     this.events=[];this.tick++;this.roundTick++;
     const r=this.rules,commands=this.tanks.map(t=>normalizeAction(actions[t.id]));
+    const nearby=nearbyTanks(this.tanks,r,this.map.width);
+    const activeShots=new Uint32Array(this.playerCount);
+    for(const b of this.bullets)activeShots[b.owner]++;
     // Resolve axis sweeps in alternating order to avoid persistent side priority.
     const order=Array.from({length:this.playerCount},(_,i)=>(i+this.tick)%this.playerCount);
     for(const id of order){
@@ -152,17 +189,17 @@ export class Arena {
         const target=Math.atan2(a.moveY,a.moveX);
         t.heading+=clamp(angleDiff(target,t.heading),-r.turnSpeed*DT,r.turnSpeed*DT);
       }
-      const can=(x,y)=>!blocked(this.map,x,y,r.tankRadius)&&this.tanks.every(other=>other.id===id||other.hp<=0||Math.hypot(x-other.x,y-other.y)>=r.tankRadius*2-EPS);
+      const can=(x,y)=>!blocked(this.map,x,y,r.tankRadius)&&nearby(x,y,r.tankRadius*2).every(other=>other.id===id||other.hp<=0||Math.hypot(x-other.x,y-other.y)>=r.tankRadius*2-EPS);
       const dx=a.moveX*r.tankSpeed*DT,dy=a.moveY*r.tankSpeed*DT;
       const x=t.x,y=t.y;
-      if(can(t.x+dx,t.y))t.x+=dx;
-      if(can(t.x,t.y+dy))t.y+=dy;
+      if(dx&&can(t.x+dx,t.y))t.x+=dx;
+      if(dy&&can(t.x,t.y+dy))t.y+=dy;
       this.distance[id]+=Math.hypot(t.x-x,t.y-y);
       if(a.aim!==null)t.aim=a.aim;else if(moving)t.aim=t.heading;
     }
     for(const id of order){
       const t=this.tanks[id],a=commands[id];if(t.hp<=0||!a.fire||t.cooldown>EPS)continue;
-      if(this.bullets.filter(b=>b.owner===id).length>=r.maxBulletsPerTank)continue;
+      if(activeShots[id]>=r.maxBulletsPerTank)continue;
       const muzzle=r.tankRadius+r.bulletRadius+8,ux=Math.cos(t.aim),uy=Math.sin(t.aim);
       // Do not spawn a projectile inside/across a wall.
       if(wallImpact(this.map,t.x,t.y,ux*muzzle,uy*muzzle,r.bulletRadius))continue;
@@ -177,10 +214,10 @@ export class Arena {
         const dx=b.vx*remain,dy=b.vy*remain;
         const wall=wallImpact(this.map,b.x,b.y,dx,dy,r.bulletRadius);
         let best=wall?wall.t:1+EPS,target=null;
-        for(const t of this.tanks){
+        for(const t of nearby(b.x,b.y,r.tankRadius+r.bulletRadius+Math.max(Math.abs(dx),Math.abs(dy)))){
           if(t.hp<=0||(t.id===b.owner&&b.bounces===0))continue;
           const hit=rayCircle(b.x,b.y,dx,dy,t.x,t.y,r.tankRadius+r.bulletRadius);
-          if(hit!==null&&hit<best){best=hit;target=t;}
+          if(hit!==null&&(hit<best||(hit===best&&target&&t.id<target.id))){best=hit;target=t;}
         }
         if(target){
           b.x+=dx*best;b.y+=dy*best;
@@ -204,12 +241,12 @@ export class Arena {
     });
     const alive=this.tanks.filter(t=>t.hp>0);
     if(alive.length<=1||this.roundTick*DT>=r.roundTime-EPS){
-      const hpMax=Math.max(...this.tanks.map(t=>t.hp)),leaders=this.tanks.filter(t=>t.hp===hpMax&&t.hp>0);
+      const hpMax=this.tanks.reduce((max,t)=>Math.max(max,t.hp),0),leaders=this.tanks.filter(t=>t.hp===hpMax&&t.hp>0);
       const winner=leaders.length===1?leaders[0].id:null;
       this.roundWinner=winner;if(winner!==null)this.score[winner]++;
       const reached=winner!==null&&this.score[winner]>=r.roundsToWin;
       this.status=reached||this.round>=r.maxRounds?'matchOver':'roundOver';
-      const high=Math.max(...this.score),scoreLeaders=this.score.flatMap((v,i)=>v===high?[i]:[]);
+      const high=this.score.reduce((max,n)=>Math.max(max,n),0),scoreLeaders=this.score.flatMap((v,i)=>v===high?[i]:[]);
       this.winner=this.status==='matchOver'&&scoreLeaders.length===1?scoreLeaders[0]:null;
       this.events.push({type:this.status,winner:this.status==='matchOver'?this.winner:winner,roundWinner:winner,score:[...this.score]});
     }

@@ -73,11 +73,17 @@ export class BotController {
 export class DecisionGate {
   constructor(controllers,{decisionTicks=DECISION_TICKS}={}){this.controllers=controllers;this.decisionTicks=decisionTicks;this.generation=0;this.key=null;this.actions=[];this.waiting=0;}
   reset(){this.generation++;this.key=null;this.actions=[];this.waiting=0;}
-  poll(arena){
+  poll(arena,deadline=Infinity){
     const key=arena.round+':'+Math.floor(arena.roundTick/this.decisionTicks);
     if(this.key!==key){
-      this.key=key;const generation=++this.generation;this.waiting=0;this.actions=this.controllers.map(()=>EMPTY_ACTION);
-      for(let i=0;i<this.controllers.length;i++){
+      this.key=key;this.generation++;this.waiting=0;this.actions=this.controllers.map(()=>EMPTY_ACTION);
+      this.next=0;
+    }
+    // Dispatch large rosters across frames while simulation time stays frozen.
+    const generation=this.generation;
+    while(this.next<this.controllers.length){
+        if(performance.now()>=deadline)return null;
+        const i=this.next++;
         const controller=this.controllers[i];
         if(!controller||arena.tanks[i].hp<=0)continue;
         try{
@@ -88,7 +94,6 @@ export class DecisionGate {
             Promise.resolve(result).then(complete,()=>complete(EMPTY_ACTION));
           }else this.actions[i]=normalizeAction(result);
         }catch{this.actions[i]=EMPTY_ACTION;}
-      }
     }
     return this.waiting?null:this.actions;
   }

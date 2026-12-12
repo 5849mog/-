@@ -11,7 +11,7 @@ export function performanceRows(rounds){
   const row={shots,hits,kills:sum('kills'),accuracy:shots?100*hits/shots:null,
    wins:rounds.filter(r=>r.winner===i).length,hp:rounds.length===1?rounds[0].hp[i]:null};
   if(detailed)Object.assign(row,{distance:sum('distance'),received:0,self:0,bank:0,
-   failed:rounds.some(r=>r.failedSeats?.includes(i)),assists:0,first:null,alive:0,against:rounds[0].shots.map(()=>0)});
+   failed:rounds.some(r=>r.failedSeats?.includes(i)),assists:0,first:null,alive:0,against:rounds[0].shots.length>64?Object.create(null):rounds[0].shots.map(()=>0)});
   return row;
  });
  if(!detailed)return rows;
@@ -21,7 +21,7 @@ export function performanceRows(rounds){
    lastHit[to]=tick;lastOwner[to]=from;
    rows[to].received++;
    if(from===to){rows[to].self++;continue;}
-   rows[from].against[to]++;contributors[to].add(from);
+   rows[from].against[to]=(rows[from].against[to]??0)+1;contributors[to].add(from);
    if(bounces>0)rows[from].bank++;
    if(rounds.length===1&&rows[from].first===null)rows[from].first=tick*DT;
   }
