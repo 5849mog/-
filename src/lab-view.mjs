@@ -1,7 +1,8 @@
 import {compareRatings,criteria,historyRatings,sampleLabel,RATING_MIN_ROUNDS,indexText,mapSensitivity,INDEX_VERSION} from './rating.mjs';
 import {ratingPanel} from './rating-view.mjs';
 import {$,element,option,button,download} from './ui.mjs';
-import {evaluate,trialCount} from './evaluation.mjs';
+import {csvRows} from './algorithm-source.mjs';
+import {evaluate,trialCount,evaluationCsv} from './evaluation.mjs';
 import {PRESETS} from './maps.mjs';
 import {percent,decimal,performanceRows} from './performance.mjs';
 import {identity,ms} from './analysis.mjs';
@@ -51,7 +52,7 @@ function mapsTable(parent,maps){
  table(parent,['地图','胜局','参赛席次','胜局率',...(rated?['综合指数']:[])],
   maps.map(m=>[m.name,m.wins,m.games,ratio(m.wins,m.games),...(rated?[indexText(m.index)]:[])]));
 }
-export function showInsights(bot,history){
+export function showInsights(bot,history,onClose){
  const dialog=$('insights'),picker=$('insightVersion'),body=$('insightBody');
  $('insightTitle').textContent=bot.name+' · 战绩趋势';
  const options=bot.custom?versionsOf(bot):[{revision:1}];
@@ -110,7 +111,7 @@ export function showInsights(bot,history){
   body.append(note('统计本机留存的日常比赛和标准评测对局。每席每局计一次，单挑排除同算法互打。无样本显示 —，图中留在中心。'));
  }
  picker.onchange=draw;$('closeInsight').onclick=()=>dialog.close();
- dialog.onclose=()=>{picker.onchange=null;body.replaceChildren();dialog.onclose=null;};
+ dialog.onclose=()=>{picker.onchange=null;body.replaceChildren();dialog.onclose=null;onClose?.();};
  draw();dialog.showModal();
 }
 
@@ -230,7 +231,7 @@ function comparisonPanel(report,sorted){
  draw();return panel;
 }
 
-function renderEvaluation(r){
+function renderEvaluation(r,viewBatch){
  const root=$('evalResult'),duel=r.type==='duel';
  root.replaceChildren(note((duel?'两两单挑':'轮换混战')+(r.planned?' · 提前停止 · 原计划 ':' · ')+r.maps.length+' 张地图 × '+r.cycles+' 轮 · 种子 '+r.seed+' · 每局 '+r.seconds+' 秒 · 有效 '+(r.total-r.excluded)+' / '+(r.planned??r.total)+' 局'));
  const rated=r.indexVersion===INDEX_VERSION;
@@ -273,27 +274,35 @@ function renderEvaluation(r){
    return !pair?'—':[pair[i<j?2:3],pair[4],pair[i<j?3:2]].join(' / ');
   })]));
  }
- $('saveEvaluation').hidden=false;
+ $('batchGames').hidden=!viewBatch||!r.players.some(p=>p.games);
+ $('batchGames').onclick=()=>{$('evaluation').close();viewBatch(r.id);};
+ $('evalCsv').hidden=$('saveEvaluation').hidden=false;
+ $('evalCsv').onclick=()=>download('ricochet-evaluation-'+r.seed+'.csv',csvRows(evaluationCsv(r)),'text/csv;charset=utf-8');
  $('saveEvaluation').onclick=()=>download('ricochet-evaluation-'+r.seed+'.json',JSON.stringify(r));
 }
-export function showEvaluation({seats,map,seed,seconds,save,saveGame,onClose,report}){
+export function showEvaluation({seats,map,seed,seconds,save,saveGame,onClose,report,viewBatch,retainedClips}){
  const dialog=$('evaluation'),start=$('runEvaluation'),stop=$('cancelEvaluation'),bar=$('evalProgress'),status=$('evalStatus');
- let controller=null;
- const config=()=>({seats,seed:Number($('evalSeed').value)>>>0,seconds,cycles:Number($('evalCycles').value),
+ const pause=$('pauseEvaluation'),estimate=$('evalEstimate');
+ let controller=null,resume=null;
+ function resetActions(){
+  $('evalCsv').hidden=$('saveEvaluation').hidden=$('batchGames').hidden=estimate.hidden=true;
+  $('evalCsv').onclick=$('saveEvaluation').onclick=$('batchGames').onclick=null;
+ }
+ const config=()=>({seats,seed:Number($('evalSeed').value)>>>0,seconds:Number($('evalSeconds').value)||seconds,recordReplay:$('evalRecord').value==='on',cycles:Number($('evalCycles').value),
   type:$('evalType').value,maps:$('evalMap').value==='current'?[map]:PRESETS.map(m=>({key:m.id,name:m.name,map:m.id==='classic'?null:m}))});
  function update(){
-  const n=trialCount(config());
+  const plan=config(),n=trialCount(plan);
   $('evalRoster').textContent=seats.map(title).join(' · ');
-  status.textContent=seats.length<2?'至少需要两位不同的 AI。':n+' 局 · 单局限时 '+seconds+' 秒 · 可随时停止';
+  status.textContent=seats.length<2?'至少需要两位不同的 AI。':n+' 局 · 每位 '+(plan.type==='duel'?2*n/seats.length:n)+' 局 · 单局 '+plan.seconds+' 秒';
   start.disabled=seats.length<2;
  }
- $('evalSeed').value=String(seed??0);
+ $('evalSeed').value=String(seed??0);$('evalSeconds').value=String(seconds??30);$('evalRecord').value='off';
  $('evalMap').value='suite';$('evalType').value='duel';$('evalCycles').value='1';
- $('evalMap').onchange=$('evalType').onchange=$('evalCycles').onchange=update;
+ $('evalSeconds').onchange=$('evalMap').onchange=$('evalType').onchange=$('evalCycles').onchange=update;
  $('evalResult').replaceChildren();status.textContent='';
  $('evalSetup').hidden=start.hidden=!!report;
- $('saveEvaluation').hidden=bar.hidden=stop.hidden=true;
- if(report)renderEvaluation(report);else update();
+ resetActions();pause.hidden=bar.hidden=stop.hidden=true;
+ if(report)renderEvaluation(report,viewBatch);else update();
  start.onclick=async()=>{
   if(controller||report||seats.length<2)return;
   const value=$('evalSeed').value;
@@ -301,37 +310,64 @@ export function showEvaluation({seats,map,seed,seconds,save,saveGame,onClose,rep
   const plan=config();
   if(trialCount(plan)>500&&!confirm('将执行 '+trialCount(plan)+' 局，可能耗时较长。继续吗？'))return;
   const active=controller=new AbortController();
-  $('evalResult').replaceChildren();$('saveEvaluation').hidden=true;
-  start.hidden=$('evalSetup').hidden=true;bar.hidden=stop.hidden=false;
+  $('evalResult').replaceChildren();resetActions();
+  start.hidden=$('evalSetup').hidden=true;bar.hidden=stop.hidden=pause.hidden=false;
   bar.value=0;bar.max=trialCount(plan);
   status.textContent='正在评测…';
-  let last=0;
-  stop.textContent='停止';
+  let last=0,startTime=performance.now(),pausedAt=0,requested=false,savedClips=0;
+  pause.textContent='暂停';
   stop.onclick=()=>active.abort();
+  pause.onclick=()=>{
+   requested=!requested;pause.textContent=requested?'继续':'暂停';
+   if(requested)status.textContent='本局结束后暂停';
+   else{
+    if(resume){startTime+=performance.now()-pausedAt;resume();resume=null;}
+    status.textContent='继续评测…';
+   }
+  };
+  active.signal.addEventListener('abort',()=>{resume?.();resume=null;},{once:true});
   try{
-   const result=await evaluate(plan,{signal:active.signal,onGame:saveGame,keepCompleted:true,progress:(n,total,excluded)=>{
-    if(n===1||performance.now()-last>250||n===total){
-     last=performance.now();bar.value=n;
-     status.textContent='已完成 '+(n-excluded)+' / '+total+' 局'+(excluded?' · 异常 '+excluded+' 局':'');
-    }
-   }});
+   const result=await evaluate(plan,{signal:active.signal,keepCompleted:true,
+    onGame:game=>{if(saveGame?.(game)?.replay)savedClips++;},
+    beforeGame:()=>{
+     if(!requested)return;
+     pausedAt=performance.now();status.textContent='已暂停 · 进度 '+bar.value+' / '+bar.max+' 局';
+     return new Promise(resolve=>{resume=resolve;});
+    },
+    progress:(n,total,excluded)=>{
+     const now=performance.now();
+     if(n===1||now-last>500||n===total||requested){
+      last=now;bar.value=n;
+      status.textContent='已完成 '+(n-excluded)+' / '+total+' 局'+(excluded?' · 异常 '+excluded+' 局':'');
+      if(n>=3&&n<total){
+       const t=Math.ceil((now-startTime)/1000*(total-n)/n);
+       estimate.hidden=false;
+       estimate.textContent='预计剩余 '+(t<60?t+' 秒':Math.ceil(t/60)+' 分钟')+' · 按已处理的对局估算';
+      }
+     }
+    }});
    if(!dialog.open||controller!==active)return;
-   renderEvaluation(result);
+   renderEvaluation(result,viewBatch);
+   estimate.hidden=!plan.recordReplay;
+   if(plan.recordReplay){
+    const kept=retainedClips?.(result.id)??savedClips;
+    estimate.textContent='本次还保留 '+kept+' / '+(result.total-result.excluded)+' 份回放。空间有限，优先保留近期回放。';
+   }
    status.textContent=result.excluded===result.total?'全部对局异常，没有可比较的数据。':
     result.planned?'已停止，保留 '+(result.total-result.excluded)+' 局。':'评测完成';
    try{save(result);}catch{status.textContent='汇总报告未保存，请导出。';}
   }catch(e){
    if(!dialog.open||controller!==active)return;
-   status.textContent=active.signal.aborted?'已停止，没有已完成的有效对局。':e.message;
+   estimate.hidden=true;status.textContent=active.signal.aborted?'已停止，没有已完成的有效对局。':e.message;
   }
   finally{
-   if(controller===active){controller=null;stop.onclick=null;start.hidden=$('evalSetup').hidden=false;bar.hidden=stop.hidden=true;}
+   if(controller===active){controller=null;pause.onclick=stop.onclick=null;pause.hidden=true;start.hidden=$('evalSetup').hidden=false;bar.hidden=stop.hidden=true;}
   }
  };
  $('closeEvaluation').onclick=()=>{controller?.abort();dialog.close();};
  dialog.onclose=()=>{
-  controller?.abort();controller=null;
-  $('evalMap').onchange=$('evalType').onchange=$('evalCycles').onchange=start.onclick=stop.onclick=$('saveEvaluation').onclick=$('closeEvaluation').onclick=dialog.onclose=null;
+  controller?.abort();controller=null;pause.onclick=null;resetActions();
+  $('evalSeconds').onchange=$('evalMap').onchange=$('evalType').onchange=$('evalCycles').onchange=start.onclick=stop.onclick=$('saveEvaluation').onclick=$('closeEvaluation').onclick=dialog.onclose=null;
   $('evalResult').replaceChildren();onClose?.();
  };
  dialog.showModal();

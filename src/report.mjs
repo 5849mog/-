@@ -1,3 +1,4 @@
+import {timeline} from './timeline.mjs';
 import {indexText} from './rating.mjs';
 import {ratingPanel} from './rating-view.mjs';
 import {ms,identity} from './analysis.mjs';
@@ -28,7 +29,7 @@ const metrics={
  distance:['移动距离','按实际走过的地图距离累计，原地撞墙不计。']
 };
 export function showReport(matches,onClose){
- const mode=$('reportMode');
+ const mode=$('reportMode'),events=timeline();
  let lastLower=false,grouped=false,allGames=false,individual,rounds,seat=matches.at(-1).winner??0;
  const dialog=$('report'),game=$('reportGame'),scope=$('reportRound'),metric=$('reportMetric');
  const bars=$('reportBars'),order=$('reportOrder');
@@ -76,6 +77,7 @@ export function showReport(matches,onClose){
   $('playerStats').replaceChildren(...items.map(([key,value])=>{
    const cell=element('div');cell.append(element('dt','',key),element('dd','',value));return cell;
   }));
+  events.select(allGames?matches:[match],seat,round,!grouped&&!!p.against);
   $('matchups').hidden=!p.against;
   if(p.against)showOpponents();else $('opponents').replaceChildren();
   write($('reportNote'),grouped?'每个席位每局计一次。均值按参赛席次计算，命中率按总命中和总射击计算。':p.against?'承伤包含自伤。净伤害 = 命中对手次数 − 承伤。时间按模拟时钟计算。':'旧档案仅显示当时记录的指标。');
@@ -153,7 +155,11 @@ export function showReport(matches,onClose){
   allGames=game.value==='all';
   match=allGames?matches[0]:matches[Number(game.value)];
   $('playReport').hidden=allGames||!match.replay;
-  $('playReport').onclick=()=>showReplay(match);
+  $('playReport').onclick=()=>{
+   const index=match.rounds.indexOf(round);
+   const tick=index>0?match.rounds.slice(0,index).reduce((n,r)=>n+r.ticks,1):0;
+   showReplay(match,{tick,seat:grouped?-1:seat});
+  };
   scope.disabled=allGames;
   scope.replaceChildren(option('-1',allGames?'全部局次':(match.partial?'已结算':'整场')+' · '+match.rounds.length+' 局'));
   if(!allGames)match.rounds.forEach((r,i)=>scope.append(
@@ -177,7 +183,7 @@ export function showReport(matches,onClose){
  $('roundCsv').onclick=()=>download(allGames?'ricochet-series.csv':'ricochet-rounds-'+(match.seed??'archive')+'.csv',
   csvRows(allGames?seriesCsvRows(matches):roundCsvRows(match)),'text/csv;charset=utf-8');
  dialog.onclose=()=>{
-  bars.replaceChildren();$('opponents').replaceChildren();
+  events.clear();bars.replaceChildren();$('opponents').replaceChildren();
   for(const key of columns)$(key+'Sort').onclick=null;
   $('playReport').onclick=mode.onchange=game.onchange=scope.onchange=metric.onchange=order.onchange=$('roundCsv').onclick=dialog.onclose=null;
   onClose();

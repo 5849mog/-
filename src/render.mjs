@@ -15,7 +15,20 @@ export function drawMap(ctx,map,{grid=true,spawns=false,preview=false}={}){
 }
 export function previewMap(canvas,map){canvas.width=360;canvas.height=Math.round(360*map.height/map.width);const ctx=canvas.getContext('2d');ctx.save();ctx.scale(canvas.width/map.width,canvas.height/map.height);drawMap(ctx,map,{spawns:true,grid:false,preview:true});ctx.restore();}
 const backgrounds=new WeakMap();
-export function renderArena(canvas,arena,effects,humanId=-1,replay=false){
+export function pickSeat(canvas,camera,tanks,event){
+ if(!camera)return -1;
+ const rect=canvas.getBoundingClientRect();
+ if(!rect.width||!rect.height)return -1;
+ const x=camera.x+(event.clientX-rect.left)*camera.w/rect.width;
+ const y=camera.y+(event.clientY-rect.top)*camera.h/rect.height;
+ let best=Math.max(26,18*camera.w/rect.width),id=-1;
+ for(const t of tanks){
+  const d=Math.hypot(t.x-x,t.y-y);
+  if(d<best){best=d;id=t.id;}
+ }
+ return id;
+}
+export function renderArena(canvas,arena,effects,humanId=-1,follow=false){
  const {map,tanks,bullets}=arena;
  // Render at display resolution, capped to avoid huge allocations on high-DPI mobile devices.
  const ratio=map.width/map.height;
@@ -25,7 +38,7 @@ export function renderArena(canvas,arena,effects,humanId=-1,replay=false){
  }
  const display=canvas.clientWidth||960;
  const width=Math.max(256,Math.min(1920,Math.round(1920*ratio),Math.round(display*Math.min(globalThis.devicePixelRatio||1,2))));
- const focus=replay?tanks[humanId]:null;
+ const focus=follow?tanks[humanId]:null;
  const zoom=focus?Math.max(1.65,Math.min(6,map.width/490)):1;
  const w=map.width/zoom,h=map.height/zoom;
  const left=focus?Math.max(0,Math.min(map.width-w,focus.x-w/2)):0;
@@ -58,7 +71,9 @@ export function renderArena(canvas,arena,effects,humanId=-1,replay=false){
    ctx.strokeText(label,x,y);ctx.fillText(label,x,y);
   }
  }
- for(const b of bullets){ctx.strokeStyle=seatColor(b.owner)+'77';ctx.lineWidth=Math.max(2,unit);ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(b.x-b.vx*.035,b.y-b.vy*.035);ctx.stroke();ctx.fillStyle=seatColor(b.owner);ctx.beginPath();ctx.arc(b.x,b.y,Math.max(3.5,1.6*unit),0,Math.PI*2);ctx.fill();}
+ for(const b of bullets){
+  if(focus&&(b.x<left-24||b.x>left+w+24||b.y<top-24||b.y>top+h+24))continue;
+  ctx.strokeStyle=seatColor(b.owner)+'77';ctx.lineWidth=Math.max(2,unit);ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(b.x-b.vx*.035,b.y-b.vy*.035);ctx.stroke();ctx.fillStyle=seatColor(b.owner);ctx.beginPath();ctx.arc(b.x,b.y,Math.max(3.5,1.6*unit),0,Math.PI*2);ctx.fill();}
  const player=tanks[humanId];
  if((focus||tanks.length>5)&&player?.hp>0){
   ctx.beginPath();ctx.arc(player.x,player.y,Math.max(24,10*unit),0,Math.PI*2);

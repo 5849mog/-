@@ -68,7 +68,7 @@ export class Playback{
  reset(){
   const m=this.match;
   this.arena=new Arena({seed:m.seed,map:m.replay.map,playerCount:m.seats.length,spawnOffset:m.spawnOffset,
-   rules:{roundTime:m.roundTime,roundsToWin:m.roundsToWin}});
+   rules:{roundTime:m.roundTime,roundsToWin:m.roundsToWin,...(m.evaluationId?{maxRounds:1}:{})}});
   this.actions=Array(m.seats.length);this.cursor=0;
  }
  // Seek in bounded chunks to keep the dialog responsive on large maps.

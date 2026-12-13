@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0c1016"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.14.0"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0c1016"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.15.0"></head>
 <body>
 <header class="top">
   <div class="brand"><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="currentColor" rx="10"/><path d="m7 26 8-16 10 0-4 8h-8l9 8" fill="none" stroke="#0c1719" stroke-width="3.8" stroke-linejoin="round"/><circle cx="27" cy="26" r="2.5" fill="#0c1719"/></svg>Ricochet Lab</div>
@@ -28,11 +28,12 @@
     <button id="start" class="primary">开始对局</button>
     <button id="pause" class="primary" disabled hidden>暂停</button>
     <button id="stop" disabled hidden>结束</button>
+    <button class="link" id="resetCamera" hidden>返回全景</button>
     <span class="desktop-help">WASD 移动 · 鼠标瞄准 · 左键或空格开火</span>
     <select id="speed" aria-label="对局速度"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option><option value="max">极速评测</option></select>
     <button id="focusMode" aria-pressed="false" title="专注模式（Esc 退出）">专注</button>
   </div>
-  <div id="touchControls" class="touch-controls"><div class="joy-block"><div class="joystick" id="moveJoy" role="application" aria-label="移动摇杆"><div class="cross"></div><div class="knob"></div></div><small>移动</small></div><button id="fire" class="fire-button">开火</button><div class="joy-block"><div class="joystick" id="aimJoy" role="application" aria-label="瞄准并射击摇杆"><div class="cross"></div><div class="knob"></div></div><small>瞄准开火</small></div></div>
+  <div id="touchControls" class="touch-controls"><div class="joy-block"><div class="joystick" id="moveJoy" role="application" aria-label="移动摇杆"><div class="cross"></div><div class="knob"></div></div><small>移动</small></div><button id="fire" class="fire-button">开火</button><div class="joy-block"><div class="joystick" id="aimJoy" role="application" aria-label="瞄准并射击摇杆"><div class="cross"></div><div class="knob"></div></div><small id="aimLabel">瞄准开火</small></div></div>
   <details id="metrics">
     <summary>本局数据与事件</summary>
     <div class="stats"><span>存活 <b id="alive"></b></span><span>场上弹丸 <b id="bullets"></b></span><span>命中 <b id="hits"></b></span></div>
@@ -73,10 +74,25 @@
     <button id="resetOffset" class="link" hidden></button>
     <p class="tip" id="arenaSize" hidden></p>
     <button id="openEval" class="link" hidden>标准评测 ↗</button>
+    <details id="lineupPanel">
+     <summary>常用对局方案 <span id="lineupCount"></span></summary>
+     <select id="lineupPick" class="wide" aria-label="已保存的对局方案"></select>
+     <p class="tip" id="lineupHint"></p>
+     <div class="pair tool-row"><button id="loadLineup" class="primary">加载方案</button><button id="deleteLineup">删除方案</button></div>
+     <div class="save-lineup"><input id="lineupName" maxlength="60" placeholder="方案名称" aria-label="方案名称"><button id="saveLineup">保存当前</button></div>
+    </details>
     <details id="rules"><summary>比赛规则 <span id="rulesBrief"></span></summary>
     <div class="pair"><div><label for="seed">地图种子</label><input id="seed" type="number" min="0" max="4294967295" value="5849"></div><div><label for="wins">目标胜局</label><select id="wins"><option value="1">1</option><option value="3" selected>3</option><option value="5">5</option></select></div></div>
     <div class="pair"><div><label for="roundTime">单局限时</label><select id="roundTime"><option value="30">30 秒</option><option value="60">60 秒</option><option value="95" selected>95 秒</option><option value="150">150 秒</option></select></div><div id="batchField"><label for="batch">连战场数</label><select id="batch"><option value="1">1 场</option><option value="3">3 场</option><option value="5">5 场</option><option value="10">10 场</option><option value="20">20 场</option></select></div></div>
-    <p class="tip">每局结束即计分，提前结束也保留已结算的小局。连战逐场轮换出生点并递增种子。</p>
+    <details id="controlPrefs"><summary>触控与显示</summary>
+     <div class="pair"><div><label for="stickSide">移动轮盘</label><select id="stickSide"><option value="left">左手</option><option value="right">右手</option></select></div>
+     <div><label for="stickSize">轮盘尺寸</label><select id="stickSize"><option value="normal">标准</option><option value="small">紧凑</option><option value="large">大号</option></select></div></div>
+     <div class="pair"><div><label for="stickZone">中心死区</label><select id="stickZone"><option value="normal">标准</option><option value="light">灵敏</option><option value="wide">防误触</option></select></div>
+     <div><label for="aimMode">瞄准轮盘</label><select id="aimMode"><option value="auto">瞄准并开火</option><option value="manual">仅瞄准</option></select></div></div>
+     <label for="motion">命中特效</label><select id="motion"><option value="system">跟随系统</option><option value="quiet">关闭</option></select>
+     <button id="resetControls" class="link">恢复默认操作</button>
+    </details>
+    <p class="tip">每局结束即计分，提前结束也保留已结算的小局。AI 对战时点选上方席位即可跟随，再点一次恢复全景。</p>
     </details>
   </section>
     <div id="seriesPanel" class="series-panel" hidden><div class="series-header"><strong id="seriesProgress">0 / 0 场</strong><button class="link" id="lastReport" hidden>上次战报</button><button id="exportSeries">导出结果</button></div><progress id="seriesProgressBar" value="0" max="1"></progress><div id="seriesStandings"></div></div>
@@ -86,16 +102,35 @@
 <section class="workspace-main">
   <div class="section-header"><h1>算法库</h1><button id="newAlgorithm" class="primary">＋ 新建算法</button></div>
   <section class="panel guidance"><button id="copyPrompt" class="primary">复制 AI 开发规范</button><details><summary>查看规范</summary><pre id="promptText"></pre></details></section>
+  <details class="fold" id="leaderboard">
+   <summary>综合指数榜</summary>
+   <div class="rank-options">
+    <select id="rankingMode" aria-label="榜单对局类型"><option value="all">全部类型</option><option value="duel">仅单挑</option><option value="melee">仅混战</option></select>
+    <select id="rankingSource" aria-label="榜单战报来源"><option value="all">全部来源</option><option value="daily">仅日常</option><option value="evaluation">仅标准评测</option></select>
+    <select id="rankingMap" aria-label="榜单地图"><option value="">全部地图</option></select>
+    <select id="rankingMin" aria-label="榜单最低样本"><option value="1">至少 1 局</option><option value="6">至少 6 局</option><option value="12">至少 12 局</option><option value="30">至少 30 局</option></select>
+   </div>
+   <div id="rankingList"></div>
+   <div class="mini-row"><span>基于留存战报的去重小局，按版本排名。点选可查看相关战报。各方的对手可能不同。</span><button id="exportRanking" class="link">导出榜单</button></div>
+  </details>
   <div class="library-controls"><input id="algorithmSearch" type="search" placeholder="搜索算法、作者、标签…" aria-label="搜索算法"><select id="algorithmFilter" aria-label="筛选算法"><option value="all">全部算法</option><option value="favorite">收藏</option><option value="custom">自定义</option></select><select id="algorithmSort" aria-label="算法排序"><option value="recent">最近更新</option><option value="index">综合指数</option><option value="winrate">胜率</option><option value="games">参赛次数</option><option value="name">名称</option></select></div>
   <div id="algorithmList" class="library-list"></div>
 </section>
-<aside id="botEditor" class="editor panel"><div class="panel-title"><h2 id="algorithmEditorTitle">新建算法</h2></div>
+<aside id="botEditor" class="editor panel"><div class="panel-title"><h2 id="algorithmEditorTitle">新建算法</h2><button class="link" id="expandCode" aria-pressed="false">宽屏编辑</button></div>
   <label for="algorithmName">名称</label><input id="algorithmName" maxlength="60" placeholder="例如：Aquila v1">
   <details id="metadata"><summary>作者、标签与策略说明</summary>
   <div class="pair"><div><label for="algorithmAuthor">作者 / AI 模型</label><input id="algorithmAuthor" maxlength="60" placeholder="例如：GPT"></div><div><label for="algorithmTags">标签</label><input id="algorithmTags" maxlength="150" placeholder="闪避, 寻路"></div></div>
   <label for="algorithmDescription">策略说明</label><textarea id="algorithmDescription" rows="3" maxlength="500" placeholder="记录算法的主要思路、版本和优化点"></textarea>
   </details>
   <label for="source">完整 JS 源代码</label><textarea id="source" placeholder="将开发规范交给 AI，再把返回的 JavaScript 代码块粘贴到这里。" spellcheck="false" autocapitalize="off" aria-label="自定义 JavaScript 算法"></textarea>
+  <div class="mini-row"><span id="cursorInfo"></span><span id="codeSize"></span></div>
+  <details class="fold" id="sourceTools"><summary>查找、检查与复制</summary>
+   <div class="tool-bar"><input type="search" id="sourceQuery" aria-label="查找源码" placeholder="查找源码，区分大小写"><button id="sourcePrev">上一个</button><button id="sourceNext">下一个</button></div>
+   <div class="tool-bar"><input type="number" id="sourceLine" min="1" placeholder="行号" aria-label="行号"><button id="gotoLine">跳转</button><select id="wrapSource" aria-label="代码换行"><option value="soft">自动换行</option><option value="off">横向滚动</option></select></div>
+   <div class="editor-actions"><button id="checkCode">检查语法</button><button id="copyCode">复制 Markdown</button><button id="saveCopy" hidden>另存为新算法</button></div>
+   <textarea id="copyFallback" readonly hidden aria-label="复制代码块"></textarea>
+   <p class="tip">Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Enter 试运行。查找时按 Enter 找下一个，Shift + Enter 找上一个。</p>
+  </details>
   <div class="editor-actions"><button id="loadFile">导入 .js</button><button id="downloadCode">导出 JS</button><button id="testAlgorithm">试运行</button><button id="saveAlgorithm" class="primary">保存算法</button><input id="file" type="file" accept=".js,.mjs,text/javascript,text/plain" hidden></div>
   <p class="tip">API v2 · 支持任意数量的对手。Worker 单次决策超时自动停止。只运行自己信任的代码，Worker 不是恶意代码安全沙箱。</p><p id="algorithmNotice" role="status" class="notice"></p>
 </aside>
@@ -109,14 +144,23 @@
  <label for="mapName">地图名称</label><input id="mapName" maxlength="60" value="新地图">
  <div class="pair"><div><label for="mapWidth">宽度</label><input id="mapWidth" type="number" min="640" max="2400" value="1280"></div><div><label for="mapHeight">高度</label><input id="mapHeight" type="number" min="400" max="1600" value="800"></div></div>
  <button id="resizeMap" class="wide">应用尺寸并缩放地图</button>
- <label>画笔</label><div id="mapTools" class="mode-tabs"><button data-tool="wall" class="selected">画障碍</button><button data-tool="erase">删除障碍</button><button data-tool="spawn">出生点</button></div>
+ <label>画笔</label><div id="mapTools" class="mode-tabs"><button data-tool="wall" class="selected">画障碍</button><button data-tool="erase">删除障碍</button><button data-tool="spawn">出生点</button><button data-tool="move">移动</button></div>
+ <div class="pair tool-row">
+  <select id="mapGrid" aria-label="网格吸附"><option value="10">吸附 10</option><option value="5">吸附 5</option><option value="20">吸附 20</option><option value="off">不吸附</option></select>
+  <select id="symmetry" aria-label="新障碍对称绘制"><option value="none">普通绘制</option><option value="x">左右对称</option><option value="y">上下对称</option><option value="xy">中心对称</option><option value="four">四向对称</option></select>
+ </div>
  <div id="spawnControls" hidden>
    <label for="spawnIndex">选择出生点后，点击地图放置</label>
    <div class="count-control"><select id="spawnIndex"></select><button id="deleteSpawn">移除此点</button></div>
  </div>
  <canvas id="mapEditorCanvas" width="640" height="400" aria-label="地图编辑器"></canvas>
- <p class="tip" id="mapHelp">拖动绘制矩形障碍，点击可添加 40×40 障碍。10 单位网格吸附。</p>
- <div class="editor-actions"><button id="undoMap">撤销</button><button id="checkMap">连通检测</button><button id="clearWalls">清空障碍</button><button id="saveMap" class="primary">保存地图</button></div>
+ <div id="mapStatus" class="tool-caption"></div>
+ <p class="tip" id="mapHelp">拖动绘制障碍，点击添加 40×40 方块。红色预览表示位置无效。</p>
+ <div class="editor-actions"><button id="undoMap">撤销</button><button id="redoMap">重做</button><button id="checkMap">连通检测</button><button id="clearWalls">清空障碍</button><button id="saveMap" class="primary">保存地图</button></div>
+ <details class="fold"><summary>整图变换与阵容预览</summary>
+  <div class="editor-actions"><button id="flipX">左右翻转</button><button id="flipY">上下翻转</button><button id="rotateMap">旋转 180°</button><button id="previewRoster">预览当前阵容</button></div>
+  <canvas id="rosterPreview" aria-label="首局实际出生点" hidden></canvas>
+ </details>
  <div class="editor-actions"><button id="importMap">导入 JSON</button><button id="exportMap">导出 JSON</button><input type="file" id="mapFile" accept=".json,application/json" hidden></div>
  <p id="mapNotice" class="notice" role="status"></p>
 </aside>
@@ -124,7 +168,15 @@
 <main id="historyView" class="view single-page" hidden>
  <section class="workspace-main"><div class="section-header"><div><h1>比赛档案</h1><p>每局结束自动保存。未完赛也保留小局数据，整场胜率只统计已完赛的比赛。</p></div><div class="editor-actions"><button id="importReplay">导入回放</button><input type="file" id="replayFile" accept=".json,application/json" hidden><button id="exportHistory">导出战绩 CSV</button><button id="exportBackup" class="primary">导出完整备份</button><button id="importBackup">从备份恢复</button><input id="backupFile" type="file" accept=".json,application/json" hidden></div></div>
  <details id="evalHistory" hidden><summary>标准评测报告</summary><div id="evalHistoryList"></div></details>
- <div id="historyList" class="library-list"></div><button id="moreHistory" class="wide" hidden>加载更多</button><p class="tip">回放优先保留近期比赛，请及时导出重要回放。换设备时，请导出完整备份，再在新设备上选择「从备份恢复」。备份包含本机已保存的算法、地图、战绩和对局设置。</p></section>
+ <div class="archive-controls">
+  <input id="historySearch" type="search" placeholder="搜索地图、选手、版本或种子" aria-label="搜索战报">
+  <select id="historySource" aria-label="战报来源"><option value="all">全部来源</option><option value="daily">日常对局</option><option value="evaluation">标准评测</option></select>
+  <select id="historyMode" aria-label="对局类型"><option value="all">全部类型</option><option value="duel">单挑</option><option value="melee">混战</option></select>
+  <select id="historyFlag" aria-label="战报状态"><option value="all">全部状态</option><option value="replay">有回放</option><option value="partial">未完赛</option><option value="human">有玩家</option><option value="draw">平局</option><option value="error">有异常</option></select>
+  <select id="historySort" aria-label="战报排序"><option value="all">最新在前</option><option value="oldest">最早在前</option><option value="duration">最长在前</option><option value="size">人数最多</option></select>
+ </div>
+ <div class="mini-row"><span id="historyCount" role="status"></span><button id="historyReset" class="link" hidden>重置筛选</button></div>
+ <div id="historyList" class="library-list"></div><button id="moreHistory" class="wide" hidden>加载更多</button><p class="tip">日常和标准评测各保留最近 100 份战报。回放优先保留近期比赛，请及时导出重要回放。换设备时，请导出完整备份，再在新设备上选择「从备份恢复」。备份包含本机已保存的算法、地图、战绩和对局设置。</p></section>
 </main>
 <dialog class="panel" id="report" aria-labelledby="reportTitle">
   <div class="panel-title">
@@ -156,6 +208,10 @@
     <h3 id="playerTitle"></h3>
     <div id="playerIndex"></div>
     <dl id="playerStats"></dl>
+    <details id="impactPanel" hidden>
+      <summary>个人时间线</summary>
+      <div id="impactList"></div><button id="moreImpacts" class="link" hidden>更多事件</button>
+    </details>
     <div class="opponent-list" id="opponentList"><table id="matchups" aria-label="与各对手的命中对比">
       <thead><tr><th scope="col">对手</th>
         <th scope="col" id="outgoingHeader"><button class="link" id="outgoingSort">命中对方</button></th>
@@ -188,7 +244,14 @@
   <select id="replaySpeed" aria-label="播放速度"><option value="0.1">0.1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
  </div>
  <div class="pair"><select id="jumpEvent" aria-label="跳至关键时刻"></select><select id="followSeat" aria-label="跟随席位"></select></div>
- <p class="tip">点击画面中的选手跟随，点击空白处恢复全景。回放只读取操作记录。</p>
+ <div class="transport clip-controls">
+  <button id="prevMoment">上个事件</button><button id="backFive">−5 秒</button><button id="aheadFive">+5 秒</button><button id="nextMoment">下个事件</button>
+ </div>
+ <details id="replaySegment"><summary>片段循环与快捷键</summary>
+  <div class="editor-actions"><button id="loopIn">设为起点 A</button><button id="loopOut">设为终点 B</button><button id="loopClear">清除循环</button></div>
+  <p id="loopNote" class="tip" role="status"></p>
+  <p class="tip">点击选手跟随，点击空白处恢复全景。空格播放或暂停，左右方向键跳转 5 秒，按住 Shift 微调 1 帧。Home / End 跳到开头或结尾。</p>
+ </details>
 </dialog>
 <dialog class="panel studio" id="versionDialog" aria-labelledby="versionTitle">
  <div class="panel-title"><h2 id="versionTitle">版本历史</h2><button id="closeVersions">关闭</button></div>
@@ -205,18 +268,23 @@
   <div><label for="evalMap">地图范围</label><select id="evalMap"><option value="suite">全部内置地图</option><option value="current">当前地图</option></select></div></div>
   <div class="pair"><div><label for="evalCycles">每图轮次</label><select id="evalCycles"><option value="1">1 轮</option><option value="3">3 轮</option><option value="5">5 轮</option></select></div>
   <div><label for="evalSeed">起始种子</label><input id="evalSeed" type="number" min="0" max="4294967295" step="1"></div></div>
+  <div class="pair">
+   <div><label for="evalRecord">保留回放</label><select id="evalRecord"><option value="off">关闭 · 只留战报</option><option value="on">录制 · 优先保留近期</option></select></div>
+   <div><label for="evalSeconds">单局限时</label><select id="evalSeconds"><option value="30">30 秒</option><option value="60">60 秒</option><option value="95">95 秒</option><option value="150">150 秒</option></select></div>
+  </div>
   <p class="tip" id="evalRoster"></p>
   <p class="tip">每完成一局就自动保存，计入完赛次数、胜率和综合指数。停止或关闭也保留已完成的对局。各方轮换出生点，异常局不计。请只运行可信代码。</p>
  </section>
- <div class="editor-actions"><button id="runEvaluation" class="primary">开始评测</button><button id="cancelEvaluation" hidden>停止</button><button id="saveEvaluation" hidden>导出报告</button></div>
+ <div class="editor-actions"><button id="runEvaluation" class="primary">开始评测</button><button id="pauseEvaluation" hidden>暂停</button><button id="cancelEvaluation" hidden>停止</button><button id="batchGames" hidden>查看单局</button><button id="evalCsv" hidden>导出 CSV</button><button id="saveEvaluation" hidden>导出 JSON</button></div>
  <progress id="evalProgress" hidden></progress><p class="notice" id="evalStatus" role="status"></p>
+ <p class="tip" id="evalEstimate" hidden></p>
  <div id="evalResult"></div>
 </dialog>
 <dialog class="panel studio" id="insights" aria-labelledby="insightTitle">
  <div class="panel-title"><h2 id="insightTitle">战绩趋势</h2><button id="closeInsight">关闭</button></div>
  <select id="insightVersion" aria-label="统计版本"></select><div id="insightBody"></div>
 </dialog>
-<footer>Ricochet Lab　·　v0.14.0　·　数据保存在本机浏览器</footer>
+<footer>Ricochet Lab　·　v0.15.0　·　数据保存在本机浏览器</footer>
 <dialog class="panel studio" id="startupError" aria-labelledby="startupTitle">
   <h2 id="startupTitle">未能启动竞技场</h2>
   <p class="tip" id="startupHelp"></p>
@@ -226,38 +294,44 @@
 <script type="importmap">
 {
   "imports": {
-    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.14.0",
-    "./src/allocation.mjs": "./src/allocation.mjs?v=0.14.0",
-    "./src/analysis.mjs": "./src/analysis.mjs?v=0.14.0",
-    "./src/app.mjs": "./src/app.mjs?v=0.14.0",
-    "./src/bots.mjs": "./src/bots.mjs?v=0.14.0",
-    "./src/controller.mjs": "./src/controller.mjs?v=0.14.0",
-    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.14.0",
-    "./src/engine.mjs": "./src/engine.mjs?v=0.14.0",
-    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.14.0",
-    "./src/hud.mjs": "./src/hud.mjs?v=0.14.0",
-    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.14.0",
-    "./src/maps.mjs": "./src/maps.mjs?v=0.14.0",
-    "./src/navigation.mjs": "./src/navigation.mjs?v=0.14.0",
-    "./src/performance.mjs": "./src/performance.mjs?v=0.14.0",
-    "./src/prompt.mjs": "./src/prompt.mjs?v=0.14.0",
-    "./src/rating-view.mjs": "./src/rating-view.mjs?v=0.14.0",
-    "./src/rating.mjs": "./src/rating.mjs?v=0.14.0",
-    "./src/render.mjs": "./src/render.mjs?v=0.14.0",
-    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.14.0",
-    "./src/replay.mjs": "./src/replay.mjs?v=0.14.0",
-    "./src/report.mjs": "./src/report.mjs?v=0.14.0",
-    "./src/series.mjs": "./src/series.mjs?v=0.14.0",
-    "./src/simulate.mjs": "./src/simulate.mjs?v=0.14.0",
-    "./src/spawns.mjs": "./src/spawns.mjs?v=0.14.0",
-    "./src/storage.mjs": "./src/storage.mjs?v=0.14.0",
-    "./src/ui.mjs": "./src/ui.mjs?v=0.14.0",
-    "./src/versions.mjs": "./src/versions.mjs?v=0.14.0"
+    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.15.0",
+    "./src/allocation.mjs": "./src/allocation.mjs?v=0.15.0",
+    "./src/analysis.mjs": "./src/analysis.mjs?v=0.15.0",
+    "./src/app.mjs": "./src/app.mjs?v=0.15.0",
+    "./src/archive.mjs": "./src/archive.mjs?v=0.15.0",
+    "./src/bots.mjs": "./src/bots.mjs?v=0.15.0",
+    "./src/code-editor.mjs": "./src/code-editor.mjs?v=0.15.0",
+    "./src/controller.mjs": "./src/controller.mjs?v=0.15.0",
+    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.15.0",
+    "./src/engine.mjs": "./src/engine.mjs?v=0.15.0",
+    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.15.0",
+    "./src/hud.mjs": "./src/hud.mjs?v=0.15.0",
+    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.15.0",
+    "./src/leaderboard.mjs": "./src/leaderboard.mjs?v=0.15.0",
+    "./src/lineups.mjs": "./src/lineups.mjs?v=0.15.0",
+    "./src/map-tools.mjs": "./src/map-tools.mjs?v=0.15.0",
+    "./src/maps.mjs": "./src/maps.mjs?v=0.15.0",
+    "./src/navigation.mjs": "./src/navigation.mjs?v=0.15.0",
+    "./src/performance.mjs": "./src/performance.mjs?v=0.15.0",
+    "./src/prompt.mjs": "./src/prompt.mjs?v=0.15.0",
+    "./src/rating-view.mjs": "./src/rating-view.mjs?v=0.15.0",
+    "./src/rating.mjs": "./src/rating.mjs?v=0.15.0",
+    "./src/render.mjs": "./src/render.mjs?v=0.15.0",
+    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.15.0",
+    "./src/replay.mjs": "./src/replay.mjs?v=0.15.0",
+    "./src/report.mjs": "./src/report.mjs?v=0.15.0",
+    "./src/series.mjs": "./src/series.mjs?v=0.15.0",
+    "./src/simulate.mjs": "./src/simulate.mjs?v=0.15.0",
+    "./src/spawns.mjs": "./src/spawns.mjs?v=0.15.0",
+    "./src/storage.mjs": "./src/storage.mjs?v=0.15.0",
+    "./src/timeline.mjs": "./src/timeline.mjs?v=0.15.0",
+    "./src/ui.mjs": "./src/ui.mjs?v=0.15.0",
+    "./src/versions.mjs": "./src/versions.mjs?v=0.15.0"
   }
 }
 </script>
 <script type="module">
-  import('./src/app.mjs?v=0.14.0').catch(error=>{
+  import('./src/app.mjs?v=0.15.0').catch(error=>{
     const get=id=>document.getElementById(id);
     get('startupHelp').textContent=location.protocol==='file:'
       ?'请通过网站地址打开，或在项目目录运行 npm run serve 后访问 http://localhost:8080。'

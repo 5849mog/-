@@ -32,7 +32,7 @@ function harness(){
   querySelector(sel){if(!this.parts.has(sel))this.parts.set(sel,new Node());return this.parts.get(sel);}
  }
  for(const m of html.matchAll(/<([\w-]+)\b[^>]*\bid="([^"]+)"[^>]*>/g)){
-  const node=new Node(m[1]),value=m[0].match(/\bvalue="([^"]*)"/);if(value)node.value=value[1];assert.ok(!ids.has(m[2]),"duplicate id "+m[2]);ids.set(m[2],node);
+  const node=new Node(m[1]);node.id=m[2];const value=m[0].match(/\bvalue="([^"]*)"/);if(value)node.value=value[1];assert.ok(!ids.has(m[2]),"duplicate id "+m[2]);ids.set(m[2],node);
  }
  for(const m of html.matchAll(/<select\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/select>/g)){
   const select=ids.get(m[1]);
@@ -590,7 +590,7 @@ test('version dialog compares the saved code, restores it and runs a fair A/B wi
  by('closeEvaluation').click();
  open();by('rollback').click();assert.equal(by('source').value,v1);
  nav.find(b=>b.dataset.view==='historyView').click();
- by('evalHistoryList').children[0].click();assert.ok(by('evaluation').open);by('closeEvaluation').click();
+ by('evalHistoryList').children[0].children[0].click();assert.ok(by('evaluation').open);by('closeEvaluation').click();
 });
 
 test('archived benchmarks compare, swap and flag map reversals without changing scores',async()=>{
@@ -737,7 +737,7 @@ test('first standard game counts before the next rotation, even on stop or close
  assert.equal(stats.filter(s=>s.lastChild.textContent.includes('1/6')).length,2);
  nav.find(b=>b.dataset.view==='historyView').click();
  assert.match(by('historyList').children[0].children[0].textContent,/标准评测/);
- by('evalHistoryList').children[0].click();by('closeEvaluation').click();
+ by('evalHistoryList').children[0].children[0].click();by('closeEvaluation').click();
  assert.equal(data().history.length,1);
  nav.find(b=>b.dataset.view==='arenaView').click();
  by('openEval').click();const again=by('runEvaluation').onclick();
@@ -751,4 +751,148 @@ test('first standard game counts before the next rotation, even on stop or close
  by('openEval').click();const empty=by('runEvaluation').onclick();
  by('cancelEvaluation').click();await empty;
  assert.equal(data().history.length,2);by('closeEvaluation').click();
+});
+
+test('live follow works in spectator mode without replacing the scoreboard',async()=>{
+ const {ids,scheduled}=harness(),by=id=>ids.get(id);
+ await import('../src/app.mjs?camera15');
+ by('allAI').click();by('start').click();
+ const board=by('scoreboard'),second=board.children[1],before=board.rebuilds;
+ second.click();assert.equal(second['aria-pressed'],'true');
+ assert.equal(by('resetCamera').hidden,false);scheduled.shift()(performance.now()+50);
+ by('resetCamera').click();assert.equal(second['aria-pressed'],'false');
+ by('pause').click();second.click();assert.equal(second['aria-pressed'],'true');
+ by('pause').click();by('speed').value='max';by('speed').onchange();
+ assert.equal(second.disabled,true);assert.equal(by('resetCamera').hidden,true);
+ assert.equal(board.rebuilds,before);
+ by('stop').click();
+});
+
+test('editor copies, checks syntax, and handles save, test and focus shortcuts',async()=>{
+ const {ids,events,nav,stored}=harness(),by=id=>ids.get(id);
+ await import('../src/app.mjs?code15');
+ nav.find(b=>b.dataset.view==='algorithmsView').click();
+ by('algorithmName').value='Edit';
+ by('source').value='function decide( {';
+ by('checkCode').click();assert.match(by('algorithmNotice').textContent,/语法错误/);
+ by('source').value='function decide(){return {}}';
+ by('checkCode').click();assert.match(by('algorithmNotice').textContent,/语法检查通过/);
+ const key=code=>events.keydown({code,ctrlKey:true,target:by('source'),preventDefault(){}});
+ key('KeyS');assert.equal(by('saveCopy').hidden,false);
+ by('source').value='function decide(){return {moveX:1}}';
+ by('saveCopy').click();
+ const a=JSON.parse(stored.get('ricochet-lab-v2')).algorithms;
+ assert.equal(a.length,2);assert.notEqual(a[0].id,a[1].id);assert.match(a[0].name,/副本/);
+ assert.equal(a[1].source,'function decide(){return {}}');
+ by('expandCode').click();assert.equal(by('expandCode')['aria-pressed'],'true');
+ events.keydown({code:'Escape'});assert.equal(by('expandCode')['aria-pressed'],'false');
+ let tests=0;by('testAlgorithm').onclick=()=>tests++;key('Enter');assert.equal(tests,1);
+});
+
+test('map brush supports symmetric undo, redo, moving one wall and full-roster preview',async()=>{
+ const {ids,nav,stored,events}=harness(),by=id=>ids.get(id);
+ await import('../src/app.mjs?map15');
+ nav.find(b=>b.dataset.view==='mapsView').click();
+ const canvas=by('mapEditorCanvas'),point={pointerId:8,clientX:210,clientY:160};
+ by('symmetry').value='four';
+ canvas.events.pointerdown(point);canvas.events.pointerup(point);
+ assert.match(by('mapStatus').textContent,/^4 \/ 60/);
+ by('undoMap').click();assert.match(by('mapStatus').textContent,/^0 \/ 60/);
+ events.keydown({code:'KeyZ',metaKey:true,shiftKey:true,target:canvas,preventDefault(){}});
+ assert.match(by('mapStatus').textContent,/^4 \/ 60/);
+ by('mapTools').children[3].click();canvas.events.pointerdown(point);
+ canvas.events.pointerup({...point,clientX:300});
+ by('previewRoster').click();assert.equal(by('rosterPreview').hidden,false);
+ by('flipX').click();assert.equal(by('rosterPreview').hidden,true);
+ by('undoMap').click();by('saveMap').click();
+ const walls=JSON.parse(stored.get('ricochet-lab-v2')).maps[0].map.walls;
+ assert.equal(walls.length,4);assert.equal(walls[0].x,380);
+});
+
+test('touch preferences survive reload and reset without affecting the selected roster',async()=>{
+ const src=harness(),by=id=>src.ids.get(id);
+ await import('../src/app.mjs?touch15');
+ const prefs={stickSide:'right',stickZone:'wide',stickSize:'large',aimMode:'manual',motion:'quiet'};
+ for(const [id,v] of Object.entries(prefs)){by(id).value=v;by(id).onchange();}
+ const raw=src.stored.get('ricochet-lab-v2'),dst=harness();
+ dst.stored.set('ricochet-lab-v2',raw);
+ await import('../src/app.mjs?touch15-copy');
+ for(const [id,v] of Object.entries(prefs))assert.equal(dst.ids.get(id).value,v);
+ assert.equal(dst.ids.get('touchControls').dataset.size,'large');
+ assert.equal(dst.ids.get('aimLabel').textContent,'瞄准');
+ dst.ids.get('resetControls').click();
+ assert.equal(dst.ids.get('aimMode').value,'auto');
+ assert.deepEqual(JSON.parse(dst.stored.get('ricochet-lab-v2')).settings.seats,JSON.parse(raw).settings.seats);
+});
+
+test('pause an evaluation between games, stop from paused state and inspect its filtered archive',async()=>{
+ const {ids,nav,stored}=harness(),by=id=>ids.get(id);
+ await import('../src/app.mjs?eval-pause15');
+ by('allAI').click();by('openEval').click();by('evalRecord').value='on';by('evalSeconds').value='30';
+ const run=by('runEvaluation').onclick();
+ by('pauseEvaluation').click();
+ for(let n=0;n<1000&&!by('evalStatus').textContent.includes('已暂停');n++)await new Promise(resolve=>setTimeout(resolve,0));
+ assert.match(by('evalStatus').textContent,/已暂停/);
+ const d=()=>JSON.parse(stored.get('ricochet-lab-v2'));
+ assert.equal(d().history.length,1);assert.ok(d().history[0].replay);
+ by('cancelEvaluation').click();await run;
+ assert.equal(d().evaluations[0].total,1);
+ by('batchGames').click();
+ assert.ok(!by('evaluation').open);assert.equal(by('historySource').disabled,true);
+ assert.equal(by('historyList').children.length,1);assert.match(by('historyCount').textContent,/本次评测/);
+ by('historySearch').value='missing-text';by('historySearch').oninput();
+ assert.equal(by('exportHistory').disabled,true);by('historyReset').click();
+ assert.equal(by('historySource').disabled,false);
+ nav.find(b=>b.dataset.view==='algorithmsView').click();
+ by('leaderboard').open=true;by('leaderboard').ontoggle();
+ assert.equal(by('rankingList').children.length,2);
+ by('rankingList').children[0].click();assert.ok(!by('historyView').hidden);
+ assert.match(by('historyCount').textContent,/1 \/ 1/);
+});
+
+test('timeline links to a seat, supports loop endpoints, frame keys and cleanup across reopening',async()=>{
+ const {ids,scheduled,stored}=harness(),by=id=>ids.get(id);
+ await import('../src/app.mjs?clip15');
+ by('allAI').click();by('speed').value='max';by('roundTime').value='30';by('wins').value='1';by('start').click();
+ let now=performance.now();
+ for(let n=0;n<5000&&by('start').disabled;n++)scheduled.shift()(now+=100);
+ const m=JSON.parse(stored.get('ricochet-lab-v2')).history[0];
+ assert.ok(m.rounds[0].impacts.length);
+ by('reviewMatch').click();by('impactPanel').open=true;by('impactPanel').ontoggle();
+ by('impactList').children[0].lastChild.click();
+ assert.ok(by('replayDialog').open);assert.notEqual(by('followSeat').value,'-1');
+ function flush(){for(let i=0;scheduled.length&&i<500;i++)scheduled.shift()(now+=17);}
+ function go(t){by('timeline').value=String(t);by('timeline').oninput();flush();}
+ go(10);by('loopIn').click();go(20);by('loopOut').click();flush();
+ assert.match(by('loopNote').textContent,/循环已开启/);
+ assert.equal(by('timeline').value,'10');
+ by('playReplay').click();
+ for(let i=0;i<30;i++){scheduled.shift()(now+=20);assert.ok(+by('timeline').value<=20);}
+ by('playReplay').click();flush();by('loopClear').click();
+ go(15);by('replayDialog').onkeydown({code:'ArrowLeft',shiftKey:true,target:by('replayCanvas'),preventDefault(){}});flush();
+ assert.equal(by('timeline').value,'14');
+ by('exitReplay').click();assert.equal(by('loopIn').onclick,null);
+ by('playReport').click();assert.equal(by('loopClear').disabled,true);
+ by('exitReplay').click();by('closeReport').click();
+});
+
+test('a saved lineup restores seats and rules independently of device preferences',async()=>{
+ const {ids,stored}=harness(),by=id=>ids.get(id);
+ await import('../src/app.mjs?lineup15');
+ by('allAI').click();
+ by('playerCount').value='12';by('playerCount').onchange();
+ by('mapSelect').value='expanse';by('mapSelect').onchange();
+ by('wins').value='5';by('batch').value='10';
+ by('lineupName').value='Twelve';by('saveLineup').click();
+ const data=()=>JSON.parse(stored.get('ricochet-lab-v2'));
+ assert.equal(data().lineups[0].seats.length,12);
+ by('humanAI').click();by('playerCount').value='2';by('playerCount').onchange();
+ by('wins').value='1';by('mapSelect').value='depot';by('mapSelect').onchange();
+ by('stickSize').value='large';by('stickSize').onchange();
+ by('loadLineup').click();
+ assert.equal(by('playerCount').value,'12');assert.equal(by('wins').value,'5');
+ assert.equal(by('batch').value,'10');assert.equal(by('mapSelect').value,'expanse');
+ assert.equal(by('stickSize').value,'large');
+ assert.equal(by('start').disabled,false);
+ assert.deepEqual(data().settings.seats,data().lineups[0].seats);
 });

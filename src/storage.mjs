@@ -1,3 +1,4 @@
+import {validLineups,mergeLineups} from './lineups.mjs';
 import {validEvaluation} from './evaluation.mjs';
 import {validVersions,versionOf,updatedVersion,switchVersion,credit} from './versions.mjs';
 import {validReplay} from './replay.mjs';
@@ -6,7 +7,17 @@ import {RULES} from './engine.mjs';
 import {BOT_NAMES} from './bots.mjs';
 import {validateMap} from './maps.mjs';
 export const STORAGE_KEY='ricochet-lab-v2';
-const CAP={algorithms:100,maps:80,history:100};
+const PER_SOURCE=100,CAP={algorithms:100,maps:80,history:2*PER_SOURCE};
+function overflow(kind,list){
+ if(list.length>CAP[kind])return true;
+ if(kind!=='history')return false;
+ const tests=list.filter(h=>h?.evaluationId).length;
+ return Math.max(tests,list.length-tests)>PER_SOURCE;
+}
+function splitArchive(rows){
+ const counts=[0,0];
+ return rows.filter(row=>++counts[Number(!!row.evaluationId)]<=PER_SOURCE);
+}
 const clean=(v,n)=>String(v??'').trim().slice(0,n);
 const count=v=>Number.isFinite(Number(v))?Math.max(0,Math.min(1e9,Math.trunc(Number(v)))):0;
 const timestamp=v=>Number.isFinite(Number(v))&&Number(v)>0&&Number(v)<=8640000000000000?Number(v):Date.now();
@@ -95,7 +106,8 @@ function retiredStats(raw){
 }
 function sanitize(raw){
  const extract=(list,fn,cap)=>{const map=new Map();if(Array.isArray(list))for(const v of list.slice(0,cap)){try{const row=fn(v);if(row)map.set(row.id,row);}catch{}}return [...map.values()];};
- return {version:2,algorithms:extract(raw?.algorithms,algorithm,CAP.algorithms),maps:extract(raw?.maps,mapRecord,CAP.maps),history:extract(raw?.history,validHistory,CAP.history),settings:raw?.settings&&typeof raw.settings==='object'?raw.settings:{},
+ return {version:2,algorithms:extract(raw?.algorithms,algorithm,CAP.algorithms),maps:extract(raw?.maps,mapRecord,CAP.maps),history:splitArchive(extract(raw?.history,validHistory,CAP.history)),settings:raw?.settings&&typeof raw.settings==='object'?raw.settings:{},
+  ...(validLineups(raw?.lineups)?{lineups:structuredClone(raw.lineups)}:{}),
   ...(raw?.retired?{retired:retiredStats(raw.retired)}:{}),
   ...(Array.isArray(raw?.evaluations)?{evaluations:extract(raw.evaluations,x=>validEvaluation(x)?structuredClone(x):null,12)}:{})};
 }
@@ -123,9 +135,13 @@ export function validateBackup(raw){
     ('mapKey' in settings&&typeof settings.mapKey!=='string')||
     ['seed','speed','roundTime','wins','batch'].some(k=>k in settings&&!['number','string'].includes(typeof settings[k])))
   throw new Error('备份中的对局设置无效');
- for(const [key,limit] of Object.entries(CAP)){
+ for(const key of Object.keys(CAP)){
   if(!Array.isArray(raw[key]))throw new Error('备份缺少必要数据，请重新导出完整备份');
-  if(raw[key].length>limit)throw new Error('备份超出本版本容量，已取消恢复');
+  if(overflow(key,raw[key]))throw new Error('备份超出本版本容量，已取消恢复');
+ }
+ const prefs={stickSide:['left','right'],stickZone:['normal','light','wide'],stickSize:['normal','small','large'],aimMode:['auto','manual'],motion:['system','quiet']};
+ for(const [key,choices] of Object.entries(prefs)){
+  if(key in settings&&!choices.includes(settings[key]))throw new Error('备份中的操作偏好无效');
  }
  const next=sanitize(raw);
  if('allocation' in settings&&!validAllocation(settings.allocation,next.algorithms))
@@ -173,6 +189,10 @@ export class Library {
   this.commit({...this.data,algorithms:this.data.algorithms.map(a=>a.id===id?row:a)});
   return row;
  }
+ saveLineups(rows){
+  if(!validLineups(rows))throw new Error('对局方案无效，请检查席位和规则。');
+  this.commit({...this.data,lineups:structuredClone(rows)});
+ }
  saveEvaluation(result){
   if(!validEvaluation(result))throw new Error('评测报告缺少数据');
   this.commit({...this.data,evaluations:[structuredClone(result),...(this.data.evaluations||[])].slice(0,12)});
@@ -211,7 +231,9 @@ export class Library {
   }
   const algorithms=row.partial?this.data.algorithms:this.data.algorithms.map(a=>credit(a,row.seats,row.winner));
   const next={...this.data,algorithms};
-  const dropped=!previous&&this.data.history.length===CAP.history&&this.data.history.at(-1);
+  const candidates=[row,...this.data.history.filter(h=>h.id!==row.id)];
+  const kept=splitArchive(candidates);
+  const dropped=kept.length<candidates.length&&candidates.findLast(h=>!!h.evaluationId===!!row.evaluationId);
   if(dropped&&!dropped.partial){
    const retired=retiredStats(this.data.retired);
    dropped.seats.forEach(({key},i)=>{
@@ -222,17 +244,23 @@ export class Library {
    if(Object.keys(retired).length)next.retired=retired;
   }
   // Keep normal archive entries even when recordings outgrow local storage.
-  let budget=1500000;
-  const history=[row,...this.data.history.filter(h=>h.id!==row.id)].slice(0,CAP.history).map(h=>{
+  const budgets=[1500000,420000];
+  const history=kept.map(h=>{
    if(!h.replay)return h;
    const size=h.replay.changes.length*78+JSON.stringify(h.replay.map).length;
-   if(size<=budget){budget-=size;return h;}
+   const k=Number(!!h.evaluationId);
+   if(size<=budgets[k]){budgets[k]-=size;return h;}
    const {replay,...summary}=h;return summary;
   });
   try{this.commit({...next,history});}
   catch(e){
-   if(!history[0].replay||!e.message.includes('存储失败'))throw e;
-   const {replay,...summary}=history[0];history[0]=summary;
+   if(!e.message.includes('存储失败'))throw e;
+   // Drop optional recordings before sacrificing a finished score. Never
+   // mutate existing objects, even when the second write also fails.
+   const strip=index=>{const {replay,...summary}=history[index];history[index]=summary;};
+   let changed=false;
+   history.forEach((h,i)=>{if(h.replay&&(i===0||h.evaluationId)){strip(i);changed=true;}});
+   if(!changed)throw e;
    this.commit({...next,history});
   }
   return history[0];
@@ -241,17 +269,18 @@ export class Library {
  import(raw,{mode='restore'}={}){
   const next=validateBackup(raw);
   if(mode==='merge'){
-   for(const [key,limit] of Object.entries(CAP)){
+   for(const key of Object.keys(CAP)){
     const current=this.data[key],ids=new Set(current.map(row=>row.id));
     next[key]=current.concat(next[key].filter(row=>!ids.has(row.id)));
     if(key==='history')next.history.sort((a,b)=>b.date-a.date);
-    if(next[key].length>limit)throw new Error('合并后超过容量限制，已取消合并，原数据保留');
+    if(overflow(key,next[key]))throw new Error('合并后超过容量限制，已取消合并，原数据保留');
    }
    if(this.data.evaluations||next.evaluations){
     const old=this.data.evaluations||[],ids=new Set(old.map(x=>x.id));
     next.evaluations=old.concat((next.evaluations||[]).filter(x=>!ids.has(x.id))).sort((a,b)=>b.date-a.date);
     if(next.evaluations.length>12)throw new Error('合并将超出评测报告容量，未更改本机数据');
    }
+   if(this.data.lineups||next.lineups)next.lineups=mergeLineups(this.data.lineups??[],next.lineups??[]);
    if(this.data.retired)next.retired=this.data.retired;
    next.settings=this.data.settings;
   }else if(mode!=='restore')throw new Error('未知的备份导入方式');

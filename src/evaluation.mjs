@@ -3,6 +3,7 @@ import {Arena,normalizeAction} from './engine.mjs';
 import {BotController,DECISION_TICKS} from './controller.mjs';
 import {decisionFrame} from './decision-frame.mjs';
 import {bots} from './bots.mjs';
+import {Recorder} from './replay.mjs';
 import {roundSummary} from './series.mjs';
 import {performanceRows} from './performance.mjs';
 import {timing,combineTimes} from './analysis.mjs';
@@ -25,6 +26,7 @@ async function trial(config,block,offset,signal){
  const seats=block.ids.map(i=>config.seats[i]);
  const arena=new Arena({seed:block.seed,map:config.maps[block.map].map,spawnOffset:offset,
   playerCount:seats.length,rules:{roundTime:config.seconds,roundsToWin:1,maxRounds:1}});
+ const recorder=config.recordReplay?new Recorder(arena):null;
  const cs=seats.map(s=>new BotController(s.kind,s.source));
  const dispose=()=>cs.forEach(c=>c.dispose());
  signal.addEventListener('abort',dispose,{once:true});
@@ -48,13 +50,14 @@ async function trial(config,block,offset,signal){
     // Match the action normalization at the live DecisionGate boundary.
     actions=actions.map(normalizeAction);
     if(cs.some(c=>c.failed))return {failed:cs.flatMap((c,i)=>c.failed?[block.ids[i]]:[])};
+    recorder?.capture(arena,actions);
    }
    arena.step(actions);
    if(arena.status==='running'&&performance.now()-start>=9){await yieldUI();start=performance.now();}
   }
   const r=roundSummary(arena);
   r.times=cs.map(c=>timing(c.samples));
-  return {round:r,rows:performanceRows([r]),winner:r.winner};
+  return {round:r,rows:performanceRows([r]),winner:r.winner,replay:recorder?.data};
  }finally{signal.removeEventListener('abort',dispose);dispose();}
 }
 function empty(){
@@ -69,7 +72,7 @@ function finishStats(s){
   accuracy:s.shots?100*s.hits/s.shots:null,survival:n?s.survival/n:null,
   ...combineTimes([[...hist].flat()])};
 }
-export async function evaluate(config,{signal=new AbortController().signal,progress=()=>{},onCycle,onGame,keepCompleted=false,run=trial}={}){
+export async function evaluate(config,{signal=new AbortController().signal,progress=()=>{},onCycle,onGame,beforeGame,keepCompleted=false,run=trial}={}){
  const {seats,maps,type,cycles,seed,seconds}=config;
  if(seats.length<2||!maps.length||!Number.isInteger(cycles)||cycles<1)throw new Error('至少需要两位 AI 和一张地图');
  const players=seats.map(()=>empty()),byMap=maps.map(()=>seats.map(()=>({games:0,wins:0,points:emptyPoints()})));
@@ -83,11 +86,11 @@ export async function evaluate(config,{signal=new AbortController().signal,progr
    maps:maps.map((m,i)=>({name:m.name,results:byMap[i].map(({games,wins,points})=>({games,wins,index:scoreFrom(points,games).index}))})),
    pairs:Array.from(pairs.values(),p=>p.slice())};
  }
- function settle(block,offset,{round,rows,winner}){
+ function settle(block,offset,{round,rows,winner,replay}){
   const map=maps[block.map];
   // Persist the finished game before publishing progress or starting another seat rotation.
   onGame?.({id:id+'-'+(completed+1),evaluationId:id,map:map.name,mapKey:map.key??map.map?.id??'classic',
-   seed:block.seed,spawnOffset:offset,roundTime:seconds,roundsToWin:1,ticks:round.ticks,rounds:[round],winner,
+   ...(replay?{replay}:{}),seed:block.seed,spawnOffset:offset,roundTime:seconds,roundsToWin:1,ticks:round.ticks,rounds:[round],winner,
    score:block.ids.map((_,i)=>Number(i===winner)),seats:block.ids.map(k=>{
     const {key,name,revision}=seats[k];return {key,name,...(revision?{revision}:{})};
    })});
@@ -111,6 +114,10 @@ export async function evaluate(config,{signal=new AbortController().signal,progr
    let result;
    try{
     signal.throwIfAborted();
+    if(beforeGame){
+     await beforeGame({map:block.map,seed:block.seed,offset,ids:block.ids});
+     signal.throwIfAborted();
+    }
     result=await run(config,block,offset,signal);
     signal.throwIfAborted();
    }catch(error){
@@ -144,4 +151,14 @@ export function validEvaluation(x){
   (p.interval===null||Array.isArray(p.interval)&&p.interval.length===2&&p.interval.every(Number.isFinite)))&&
   x.maps.every(m=>m&&label(m.name)&&Array.isArray(m.results)&&m.results.length===n&&m.results.every(r=>r&&nonneg(r.games)&&nonneg(r.wins)))&&
   x.pairs.every(p=>Array.isArray(p)&&p.length===5&&p.every(nonneg)&&p[0]<p[1]&&p[1]<n)&&validScores(x);
+}
+
+export function evaluationCsv(report){
+ const header=['选手','算法 ID','版本','类型','有效局数','胜','平','负','综合指数','胜局率(%)','平均名次','命中率(%)','平均决策(ms)','P95(ms)','异常次数'];
+ for(const m of report.maps)header.push(m.name+' · 指数',m.name+' · 有效局');
+ const fixed=x=>x==null?'':Number(x.toFixed(3));
+ const rows=report.players.map((p,i)=>[p.name,p.key,p.revision||'',report.type==='duel'?'单挑':'混战',
+  p.games,p.wins,p.draws,p.games-p.wins-p.draws,fixed(p.index),fixed(p.rate),fixed(p.rank),fixed(p.accuracy),
+  fixed(p.average),fixed(p.p95),p.errors,...report.maps.flatMap(m=>[fixed(m.results[i].index),m.results[i].games])]);
+ return [header,...rows.sort((a,b)=>(b[8]===''?-1:b[8])-(a[8]===''?-1:a[8])||b[5]-a[5])];
 }

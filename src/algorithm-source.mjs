@@ -37,3 +37,21 @@ export function csvRows(rows){
  const escape=v=>{let s=String(v??'');if(typeof v==='string'&&/^[\s]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
  return '\uFEFF'+rows.map(row=>row.map(escape).join(',')).join('\r\n');
 }
+
+// Keep the outer fence longer than any backtick run inside the code.
+export function markdownSource(value){
+ const code=extractSource(value);
+ if(!code)throw new Error('请先输入代码');
+ let size=3;
+ for(const m of code.matchAll(/\x60+/g))size=Math.max(size,m[0].length+1);
+ const fence=String.fromCharCode(96).repeat(size);
+ return fence+'javascript\n'+code+'\n'+fence;
+}
+export function locateText(code,query,from,reverse=false){
+ if(!query)return null;
+ const last=reverse?code.lastIndexOf(query):code.indexOf(query);
+ if(last<0)return null;
+ const hit=reverse?(from<=0?-1:code.lastIndexOf(query,from-1)):code.indexOf(query,from);
+ const start=hit<0?last:hit;
+ return {start,end:start+query.length,line:code.slice(0,start).split('\n').length};
+}
