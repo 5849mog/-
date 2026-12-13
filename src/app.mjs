@@ -1,7 +1,6 @@
 import {showEvaluation,showVersions,showInsights} from './lab-view.mjs';
 import {Recorder} from './replay.mjs';
 import {showReplay} from './replay-view.mjs';
-import {readReplay} from './storage.mjs';
 import {$,element,button,option,seatName,download} from './ui.mjs';
 import {showReport} from './report.mjs';
 import {allocateSeats,planCounts,validAllocation} from './allocation.mjs';
@@ -12,9 +11,9 @@ import {BotController,DecisionGate,DECISION_TICKS} from './controller.mjs';
 import {percent,seconds} from './performance.mjs';
 import {MatchSeries} from './series.mjs';
 import {analyzeConnectivity} from './navigation.mjs';
-import {extractSource,csvRows} from './algorithm-source.mjs';
+import {extractSource,checkSource,csvRows} from './algorithm-source.mjs';
 import {PRESETS,validateMap,blankMap} from './maps.mjs';
-import {Library,STORAGE_KEY,validateBackup,validSavedCount} from './storage.mjs';
+import {Library,STORAGE_KEY,validateBackup,validSavedCount,readReplay} from './storage.mjs';
 import {AI_PROMPT} from './prompt.mjs';
 import {seatColor,drawMap,previewMap,renderArena} from './render.mjs';
 let storage;try{storage=window.localStorage;}catch{storage={getItem:()=>null,setItem:()=>{throw new Error('禁用本地存储');}};}
@@ -389,15 +388,14 @@ async function testSource(source,arena){
 $('testAlgorithm').onclick=async()=>{
  const b=$('testAlgorithm'),draft=$('source').value,size=Math.max(5,playerCount);b.disabled=true;notice('algorithmNotice','正在独立 Worker 中验证 2 方及 '+size+' 方连续决策…');
  try{
-  const source=unwrapCode($('source').value);if(!source)throw new Error('请先输入代码');
+  const source=checkSource($('source').value);
   const a=await testSource(source,new Arena({playerCount:2,seed:1}));
   const z=await testSource(source,new Arena({playerCount:size,map:PRESETS[3],seed:1}));
   if(draft===$('source').value)notice('algorithmNotice','试运行通过：'+(a.decisions+z.decisions)+' 次连续决策，最长往返 '+Math.max(a.maxMs,z.maxMs)+'ms。'+size+' 方动作：'+JSON.stringify(z.action));
  }catch(e){if(draft===$('source').value)notice('algorithmNotice','试运行失败：'+e.message,true);}finally{b.disabled=false;}
 };
 $('saveAlgorithm').onclick=()=>attempt(()=>{
- const source=unwrapCode($('source').value);new Function('"use strict";\n'+source+'\n;return typeof decide==="function"?decide:null;'); // syntax check only: never execute on main thread
- if(!/\bdecide\b/.test(source))throw new Error('需定义同步 decide(state) 函数');
+ const source=checkSource($('source').value);
  const row=library.saveAlgorithm({id:algId||undefined,name:$('algorithmName').value,author:$('algorithmAuthor').value,tags:$('algorithmTags').value,description:$('algorithmDescription').value,source});
  editAlgorithm(row);notice('algorithmNotice','已保存 v'+(row.revision??1)+'，可在版本历史中对比。');refreshCounts();renderAlgorithms();refreshConfig();previewIdle();
 },e=>notice('algorithmNotice',e.message,true));

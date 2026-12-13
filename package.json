@@ -1,8 +1,8 @@
 {
   "name": "ricochet-lab",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "private": true,
   "type": "module",
-  "scripts": {"test":"node --test","serve":"python3 -m http.server 8080"},
+  "scripts": {"test":"node --test","sync-assets":"node scripts/sync-assets.mjs","serve":"python3 -m http.server 8080"},
   "engines": {"node":">=18"}
 }

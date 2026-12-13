@@ -10,7 +10,9 @@ npm run serve
 # http://localhost:8080
 ```
 
-ES Module 和 Worker 需要 HTTP(S)；不要直接双击 HTML。
+ES Module 和 Worker 需要 HTTP(S)。请通过网站地址访问，直接双击 HTML 会导致加载失败。
+
+发布新版本时先修改 `package.json` 中的版本号，再运行 `npm run sync-assets` 和 `npm test`，提交更新后的 `index.html`。页面使用原生 import map 让模块共享同一个版本号，避免新版回放模块加载到旧版存储模块。如果出现启动错误，请先刷新并保留错误原文，不要清除站点数据，以免删除本机存档。
 
 ## 观战与操作
 
@@ -262,3 +264,5 @@ console.log(result); // winner, score, ticks, rounds
 版本 0.9.0 增加算法汇总、整组连战对比和 CSV 导出，优化大阵容决策，修复复用比赛时的出生点轮换，并加强多标签页存档保护。
 
 版本 0.10.0 加入实战深度指标、比赛回放、标准评测和算法版本管理。
+
+版本 0.10.1 统一页面资源版本，增加启动失败提示，自定义 AI 支持波浪线和反引号代码块，未闭合的代码块会单独提示。

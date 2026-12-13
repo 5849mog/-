@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0c1016"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0c1016"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.10.1"></head>
 <body>
 <header class="top">
   <div class="brand"><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="currentColor" rx="10"/><path d="m7 26 8-16 10 0-4 8h-8l9 8" fill="none" stroke="#0c1719" stroke-width="3.8" stroke-linejoin="round"/><circle cx="27" cy="26" r="2.5" fill="#0c1719"/></svg>Ricochet Lab</div>
@@ -215,6 +215,58 @@
  <div class="panel-title"><h2 id="insightTitle">战绩趋势</h2><button id="closeInsight">关闭</button></div>
  <select id="insightVersion" aria-label="统计版本"></select><div id="insightBody"></div>
 </dialog>
-<footer>Ricochet Lab　·　v0.10.0　·　数据保存在本机浏览器</footer>
-<script type="module" src="./src/app.mjs"></script>
+<footer>Ricochet Lab　·　v0.10.1　·　数据保存在本机浏览器</footer>
+<dialog class="panel studio" id="startupError" aria-labelledby="startupTitle">
+  <h2 id="startupTitle">未能启动竞技场</h2>
+  <p class="tip" id="startupHelp"></p>
+  <p class="notice error" id="startupDetail"></p>
+  <button id="retryStartup" class="primary wide">重新加载</button>
+</dialog>
+<script type="importmap">
+{
+  "imports": {
+    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.10.1",
+    "./src/allocation.mjs": "./src/allocation.mjs?v=0.10.1",
+    "./src/analysis.mjs": "./src/analysis.mjs?v=0.10.1",
+    "./src/app.mjs": "./src/app.mjs?v=0.10.1",
+    "./src/bots.mjs": "./src/bots.mjs?v=0.10.1",
+    "./src/controller.mjs": "./src/controller.mjs?v=0.10.1",
+    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.10.1",
+    "./src/engine.mjs": "./src/engine.mjs?v=0.10.1",
+    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.10.1",
+    "./src/hud.mjs": "./src/hud.mjs?v=0.10.1",
+    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.10.1",
+    "./src/maps.mjs": "./src/maps.mjs?v=0.10.1",
+    "./src/navigation.mjs": "./src/navigation.mjs?v=0.10.1",
+    "./src/performance.mjs": "./src/performance.mjs?v=0.10.1",
+    "./src/prompt.mjs": "./src/prompt.mjs?v=0.10.1",
+    "./src/render.mjs": "./src/render.mjs?v=0.10.1",
+    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.10.1",
+    "./src/replay.mjs": "./src/replay.mjs?v=0.10.1",
+    "./src/report.mjs": "./src/report.mjs?v=0.10.1",
+    "./src/series.mjs": "./src/series.mjs?v=0.10.1",
+    "./src/simulate.mjs": "./src/simulate.mjs?v=0.10.1",
+    "./src/spawns.mjs": "./src/spawns.mjs?v=0.10.1",
+    "./src/storage.mjs": "./src/storage.mjs?v=0.10.1",
+    "./src/ui.mjs": "./src/ui.mjs?v=0.10.1",
+    "./src/versions.mjs": "./src/versions.mjs?v=0.10.1"
+  }
+}
+</script>
+<script type="module">
+  import('./src/app.mjs?v=0.10.1').catch(error=>{
+    const get=id=>document.getElementById(id);
+    get('startupHelp').textContent=location.protocol==='file:'
+      ?'请通过网站地址打开，或在项目目录运行 npm run serve 后访问 http://localhost:8080。'
+      :'请重新加载。若仍然失败，请复制下方错误信息。无需清除站点数据。';
+    get('startupDetail').textContent=String(error);
+    get('retryStartup').onclick=()=>{
+      const url=new URL(location.href);
+      url.searchParams.set('reload',Date.now());
+      location.replace(url.href);
+    };
+    const dialog=get('startupError');
+    if(dialog.showModal)dialog.showModal();else dialog.setAttribute('open','');
+  });
+</script>
 </body></html>

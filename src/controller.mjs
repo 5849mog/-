@@ -10,7 +10,7 @@ export const DEFAULT_SOURCE = `function decide(state) {
 }`;
 /** One worker per custom seat. Every request resolves, including timeout and cancellation. */
 export class BotController {
-  constructor(kind,source,onError=()=>{},{workerFactory=()=>new Worker(new URL('./bot-worker.js',import.meta.url)),timeout=DECISION_TIMEOUT}={}){
+  constructor(kind,source,onError=()=>{},{workerFactory=()=>new Worker(new URL('./bot-worker.js'+new URL(import.meta.url).search,import.meta.url)),timeout=DECISION_TIMEOUT}={}){
     this.kind=kind;this.source=source;this.onError=onError;this.timeout=timeout;
     this.ready=kind!=='custom';this.failed=false;this.disposed=false;this.request=0;this.pending=null;this.lastElapsed=0;this.maxElapsed=0;this.decisions=0;this.samples=[];
     this.whenReady=new Promise(resolve=>{this.resolveReady=resolve;});
