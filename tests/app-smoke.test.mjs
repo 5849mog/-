@@ -476,7 +476,10 @@ test('series overview, per-algorithm comparison and rematching rotated starts',a
  assert.equal(data().settings.spawnOffset,2);
  assert.equal(by('resetOffset').hidden,false);
  run();
- assert.deepEqual(data().history[0].rounds,original.rounds);
+ const withoutTimes=rounds=>rounds.map(({times,...game})=>game);
+ assert.deepEqual(withoutTimes(data().history[0].rounds),withoutTimes(original.rounds));
+ assert.deepEqual(data().history[0].replay,original.replay);
+ assert.ok(original.rounds[0].times.every(h=>h.length));
  by('resetOffset').click();assert.ok(by('resetOffset').hidden);
  assert.equal(data().settings.spawnOffset,undefined);
 });
@@ -493,4 +496,76 @@ test('warn on leaving unsaved editors and detect a write from another tab',async
  stored.set(key,'{}');events.storage({key});
  assert.equal(ids.get('storageNotice').hidden,false);
  assert.match(ids.get('storageNotice').textContent,/其他页面/);
+});
+
+test('live match yields an exportable, seekable replay with complete analytics',async t=>{
+ const {ids,scheduled,nav,stored}=harness(),by=id=>ids.get(id);
+ let blob;
+ t.mock.method(URL,'createObjectURL',v=>{blob=v;return 'blob:replay';});
+ const timeout=globalThis.setTimeout;
+ t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>timeout(fn,ms,...args).unref());
+ await import('../src/app.mjs?replay');
+ by('allAI').click();by('speed').value='max';by('roundTime').value='30';by('wins').value='1';
+ by('start').click();
+ let now=performance.now();
+ for(let i=0;i<4000&&by('start').disabled;i++)scheduled.shift()(now+=100);
+ const storedMatch=JSON.parse(stored.get('ricochet-lab-v2')).history[0];
+ assert.ok(storedMatch.replay.changes.length);
+ by('reviewMatch').click();
+ const metrics=by('reportMetric').children.map(x=>x.value);
+ for(const k of ['p95','average','rank','comeback','top'])assert.ok(metrics.includes(k));
+ assert.equal(by('playReport').hidden,false);
+ by('playReport').click();
+ assert.ok(by('replayDialog').open);
+ by('timeline').value=String(storedMatch.ticks);by('timeline').oninput();
+ while(scheduled.length)scheduled.shift()(now+=16);
+ assert.match(by('replayTime').textContent,/完赛校验通过/);
+ by('prevFrame').click();
+ while(scheduled.length)scheduled.shift()(now+=16);
+ assert.ok(by('replayTime').textContent.includes((storedMatch.ticks-1)+' 帧'));
+ by('exportReplay').click();by('exitReplay').click();by('closeReport').click();
+ assert.equal(JSON.parse(await blob.text()).type,'ricochet-replay');
+ nav.find(b=>b.dataset.view==='historyView').click();
+ by('replayFile').files=[blob];await by('replayFile').onchange();
+ assert.ok(by('replayDialog').open);by('exitReplay').click();
+ assert.equal(JSON.parse(stored.get('ricochet-lab-v2')).history.length,1);
+ nav.find(b=>b.dataset.view==='algorithmsView').click();
+ const card=by('algorithmList').children.find(c=>c.children[0].children[0].textContent.includes('Pursuit'));
+ card.lastChild.children.find(b=>b.textContent==='战绩趋势').click();
+ assert.ok(by('insights').open);assert.ok(by('insightBody').children.length>=5);
+ by('closeInsight').click();
+});
+
+test('version dialog compares the saved code, restores it and runs a fair A/B with isolated workers',async t=>{
+ const {ids,nav,stored}=harness(),by=id=>ids.get(id);
+ const timeout=globalThis.setTimeout;
+ t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>timeout(fn,ms,...args).unref());
+ const sources=[];
+ globalThis.Worker=class{
+  postMessage(m){
+   if(m.type==='init'){sources.push(m.source);this.onmessage({data:{type:'ready'}});}
+   else this.onmessage({data:{type:'action',requestId:m.requestId,action:{}}});
+  }
+  terminate(){}
+ };
+ t.after(()=>{delete globalThis.Worker;});
+ await import('../src/app.mjs?versions');
+ nav.find(b=>b.dataset.view==='algorithmsView').click();
+ const v1='function decide(){return {}}',v2='function decide(){return {moveX:1}}';
+ by('algorithmName').value='tester';
+ for(const v of [v1,v2]){by('source').value=v;by('saveAlgorithm').click();}
+ const open=()=>by('algorithmList').children[0].lastChild.children.find(b=>b.textContent==='版本历史').click();
+ open();assert.equal(by('versionPick').value,'1');
+ assert.ok(by('diff').children.some(x=>x.className==='added'));
+ by('roundTime').value='30';
+ by('versus').click();
+ assert.ok(by('evaluation').open);by('evalMap').value='current';by('evalMap').onchange();
+ await by('runEvaluation').onclick();
+ assert.equal(by('evalStatus').textContent,'评测完成');
+ assert.deepEqual(sources,[v2,v1,v2,v1]);
+ assert.equal(JSON.parse(stored.get('ricochet-lab-v2')).evaluations[0].total,2);
+ by('closeEvaluation').click();
+ open();by('rollback').click();assert.equal(by('source').value,v1);
+ nav.find(b=>b.dataset.view==='historyView').click();
+ by('evalHistoryList').children[0].click();assert.ok(by('evaluation').open);by('closeEvaluation').click();
 });

@@ -1,3 +1,7 @@
+import {showEvaluation,showVersions,showInsights} from './lab-view.mjs';
+import {Recorder} from './replay.mjs';
+import {showReplay} from './replay-view.mjs';
+import {readReplay} from './storage.mjs';
 import {$,element,button,option,seatName,download} from './ui.mjs';
 import {showReport} from './report.mjs';
 import {allocateSeats,planCounts,validAllocation} from './allocation.mjs';
@@ -71,12 +75,12 @@ $('focusMode').onclick=()=>focusMode(!focused);
 window.addEventListener('resize',redraw);
 if(typeof ResizeObserver!=='undefined')new ResizeObserver(redraw).observe(canvas);
 
-let arena,controllers=[],gate=null,series=null,matchRecorded=false,savedMatches=0,activeSeats=[],humanId=-1,running=false,paused=false,acc=0,last=performance.now(),roundDelay=0,effects=[],currentView='arenaView';
+let recorder,arena,controllers=[],gate=null,series=null,matchRecorded=false,savedMatches=0,activeSeats=[],humanId=-1,running=false,paused=false,acc=0,last=performance.now(),roundDelay=0,effects=[],currentView='arenaView';
 const input={keys:new Set(),move:[0,0],aim:null,mouse:null,mouseFire:false,joyFire:false,buttonFire:false};
 let algId=null,mapId=null,editingMap=blankMap(),mapTool='wall',undoStack=[],drag=null;
 function info(key){
  if(key==='human')return {name:'玩家',kind:'human'};
- if(key.startsWith('custom:')){const a=library.data.algorithms.find(x=>x.id===key.slice(7));if(a)return {...a,kind:'custom'};}
+ if(key.startsWith('custom:')){const a=library.data.algorithms.find(x=>x.id===key.slice(7));if(a)return {name:a.name,kind:'custom',source:a.source,revision:a.revision??1};}
  if(Object.hasOwn(botInfo,key))return {...botInfo[key],kind:key};return {...botInfo.bank,kind:'bank'};
 }
 function mapInfo(key){
@@ -120,6 +124,7 @@ function refreshConfig(){
  const hasHuman=seats.slice(0,playerCount).includes('human');
  refreshAssignment();
  selected($('humanAI'),hasHuman);selected($('allAI'),!hasHuman);
+ $('openEval').hidden=hasHuman;
  $('batch').disabled=hasHuman;$('batchField').hidden=hasHuman;rulesBrief();updateSpeedAvailability();
 }
 function renderSeats(){
@@ -302,19 +307,45 @@ function setMap(key){
 function statForBuiltin(key){
  let games=0,wins=0;for(const h of library.data.history){games+=h.seats.filter(s=>s.key===key).length;if(h.winner!==null&&h.seats[h.winner].key===key)wins++;}return {games,wins};
 }
+function evaluateRoster(lineup){
+ if(running)return toast('请在当前比赛结束后启动标准评测');
+ const name=mapInfo(mapKey).name;
+ showEvaluation({seats:lineup,map:{name,map:selectedMap()},seed:getSeed(),seconds:rules().roundTime,
+  save:r=>{library.saveEvaluation(r);renderEvaluationHistory();}});
+}
+$('openEval').onclick=()=>evaluateRoster([...new Map(roster().filter(s=>s.kind!=='human').map(s=>[s.key,s])).values()]);
+function renderEvaluationHistory(){
+ const list=$('evalHistoryList'),reports=library.data.evaluations||[];
+ $('evalHistory').hidden=!reports.length;list.replaceChildren();
+ for(const r of reports){
+  const label=new Date(r.date).toLocaleString('zh-CN')+' · '+(r.type==='duel'?'单挑':'混战')+' · '+r.players.length+' 方 · '+r.total+' 局';
+  list.append(button(label,()=>showEvaluation({report:r}),'link'));
+ }
+}
+function openVersions(entry){
+ showVersions(entry,revision=>{
+  if(algId===entry.id&&botDirty&&!confirm('切换版本会替换编辑中的内容，继续吗？'))return false;
+  const row=library.activate(entry.id,revision);
+  if(algId===entry.id)editAlgorithm(row);
+  renderAlgorithms();refreshConfig();previewIdle();toast('已切换至 v'+revision+'，下次开局生效');
+  return true;
+ },evaluateRoster);
+}
 function renderAlgorithms(){
  const query=$('algorithmSearch').value.trim().toLowerCase(),filter=$('algorithmFilter').value,sort=$('algorithmSort').value;
  const rows=[...Object.entries(botInfo).map(([key,value])=>({...value,key,custom:false,...statForBuiltin(key)})),...library.data.algorithms.map(a=>({...a,key:'custom:'+a.id,custom:true}))].filter(a=>(filter!=='favorite'||a.favorite)&&(filter!=='custom'||a.custom)&&[a.name,a.author,a.tags,a.description].join(' ').toLowerCase().includes(query));
  rows.sort((a,b)=>sort==='winrate'?(b.games?b.wins/b.games:0)-(a.games?a.wins/a.games:0):sort==='games'?b.games-a.games:sort==='name'?a.name.localeCompare(b.name):Number(b.updated||0)-Number(a.updated||0));
  const list=$('algorithmList');list.replaceChildren();if(!rows.length)list.append(element('div','library-empty','没有找到算法。复制开发规范，邀请 AI 创建一个新策略。'));
  for(const a of rows){
-  const card=element('article','library-card'),top=element('div','card-top');top.append(element('h3','',a.name));
+  const card=element('article','library-card'),top=element('div','card-top');top.append(element('h3','',a.custom?a.name+' · v'+(a.revision??1):a.name));
   if(a.custom){const fav=button(a.favorite?'★':'☆',()=>attempt(()=>{library.favorite('algorithms',a.id);renderAlgorithms();refreshConfig();}),a.favorite?'favorite':'');fav.setAttribute('aria-label','收藏算法 '+a.name);fav.setAttribute('aria-pressed',String(a.favorite));top.append(fav);}
   else top.append(element('span','tag','内置'));
   const stats=element('div','card-stats');stats.append(element('span','',a.games+' 次参赛'),element('span','',a.games?Math.round(a.wins/a.games*100)+'% 胜率':'未参赛'));
   const tags=element('p','',[(a.custom?a.author||'自主算法':'参考算法'),a.tags].filter(Boolean).join(' · '));
   const actions=element('div','card-actions');
   if(a.custom){actions.append(button('编辑',()=>openBot(a)),button('复制',()=>openBot({...a,id:null,name:a.name.slice(0,57)+' 副本'})),button('删除',()=>{if(confirm('删除算法「'+a.name+'」？历史比赛记录保留。'))attempt(()=>{library.remove('algorithms',a.id);if(algId===a.id)editAlgorithm();refreshCounts();renderAlgorithms();applyConfig();});}));}
+  if(a.custom)actions.append(button('版本历史',()=>openVersions(a)));
+  actions.append(button('战绩趋势',()=>showInsights(a,library.data.history)));
   actions.append(button('加入阵容',()=>addToRoster(a.key),'primary'));card.append(top,tags,element('p','description',a.description||'尚未添加策略说明'),stats,actions);list.append(card);
  }
 }
@@ -368,7 +399,7 @@ $('saveAlgorithm').onclick=()=>attempt(()=>{
  const source=unwrapCode($('source').value);new Function('"use strict";\n'+source+'\n;return typeof decide==="function"?decide:null;'); // syntax check only: never execute on main thread
  if(!/\bdecide\b/.test(source))throw new Error('需定义同步 decide(state) 函数');
  const row=library.saveAlgorithm({id:algId||undefined,name:$('algorithmName').value,author:$('algorithmAuthor').value,tags:$('algorithmTags').value,description:$('algorithmDescription').value,source});
- editAlgorithm(row);notice('algorithmNotice','已保存到本地算法库。');refreshCounts();renderAlgorithms();refreshConfig();previewIdle();
+ editAlgorithm(row);notice('algorithmNotice','已保存 v'+(row.revision??1)+'，可在版本历史中对比。');refreshCounts();renderAlgorithms();refreshConfig();previewIdle();
 },e=>notice('algorithmNotice',e.message,true));
 function openMap(record){
  if(mapDirty&&!confirm('放弃尚未保存的地图修改？'))return;
@@ -461,15 +492,17 @@ let historyLimit=12;
 $('moreHistory').onclick=()=>{historyLimit+=12;renderHistory(true);};
 const totals=(h,i)=>['shots','hits','kills'].map(key=>h.rounds?.length?h.rounds.reduce((n,r)=>n+r[key][i],0):'');
 function renderHistory(append=false){
+ renderEvaluationHistory();
  $('moreHistory').hidden=library.data.history.length<=historyLimit;
  const list=$('historyList');if(!append||list.children[0]?.dataset.match!==library.data.history[0]?.id)list.replaceChildren();
  if(!library.data.history.length)list.append(element('div','library-empty','暂无已完成比赛。'));
  for(const h of library.data.history.slice(append?list.children.length:0,historyLimit)){
   const card=element('article','library-card history-card');card.dataset.match=h.id;card.append(element('h3','',h.map+' · '+h.seats.length+' 方混战'),element('p','',new Date(h.date).toLocaleString('zh-CN')+(h.seed!==null?' · 种子 '+h.seed:'')),element('p','winner',h.winner===null?'比赛平局':'冠军 · '+seatName(h.seats,h.winner)));
   const players=element('div','history-players');card.append(players);
-  h.seats.forEach((s,i)=>{const row=element('div','history-line');row.append(element('span','',String(i+1).padStart(2,'0')+' · '+s.name),element('span','score-count',String(h.score[i])));row.style.color=seatColor(i);players.append(row);});
+  h.seats.forEach((s,i)=>{const row=element('div','history-line');row.append(element('span','',seatName(h.seats,i)),element('span','score-count',String(h.score[i])));row.style.color=seatColor(i);players.append(row);});
   const actions=element('div','card-actions');
   actions.append(button('复用配置',()=>reuseConfig(h)));
+  if(h.replay)actions.append(button('回放',()=>showReplay(h)));
   if(h.rounds?.length){
    card.append(element('p','',h.rounds.length+' 局 · '+seconds(h.ticks*DT)));
    actions.append(button('实战分析',()=>openReport([h]),'primary'));
@@ -482,6 +515,14 @@ $('exportHistory').onclick=()=>{
  for(const h of library.data.history)h.seats.forEach((s,i)=>rows.push([new Date(h.date).toISOString(),h.map,h.seed??'',i+1,s.name,h.score[i],h.winner===null?'平局':h.winner===i?'是':'否',...totals(h,i)]));
  download('ricochet-history.csv',csvRows(rows),'text/csv;charset=utf-8');
 };
+$('importReplay').onclick=()=>$('replayFile').click();
+$('replayFile').onchange=async()=>{
+ try{
+  const text=await readFile($('replayFile').files[0],64*1024*1024);
+  showReplay(readReplay(JSON.parse(text)));
+ }catch(e){toast('无法打开回放 · '+e.message,true);}
+ finally{$('replayFile').value='';}
+};
 function openReport(matches){
  showReport(matches,()=>{
   if(currentView==='historyView'&&$('historyList').children[0]?.dataset.match!==library.data.history[0]?.id)renderHistory();
@@ -492,7 +533,7 @@ $('closeReport').onclick=()=>$('report').close();
 const backupDialog=$('backupDialog');
 let pendingBackup=null;
 function summary(data){
- return data.algorithms.length+' 个算法 · '+data.maps.length+' 张自定义地图 · '+data.history.length+' 场比赛';
+ return data.algorithms.length+' 个算法 · '+data.maps.length+' 张地图 · '+data.history.length+' 场比赛 · '+data.history.filter(h=>h.replay).length+' 份回放 · '+(data.evaluations?.length||0)+' 份评测';
 }
 $('exportBackup').onclick=()=>attempt(()=>{
  if((botDirty||mapDirty||running)&&!confirm('备份只包含已保存的数据，未保存的编辑和正在进行的比赛不会导出。继续导出吗？'))return;
@@ -559,6 +600,7 @@ function launchMatch(seed){
  disposeControllers();clearInput();effects=[];matchRecorded=false;outcome='';lastControllers=[];hud.reset();
  activeSeats=series.config.seats;humanId=activeSeats.findIndex(s=>s.kind==='human');
  arena=new Arena({seed,playerCount:activeSeats.length,map:series.config.map,rules:series.config.rules,spawnOffset:series.nextSpawnOffset});
+ recorder=new Recorder(arena);
  controllers=activeSeats.map((s,i)=>s.kind==='human'?null:new BotController(s.kind,s.source,msg=>{log((i+1)+'号 '+s.name+' 算法停止：'+msg);toast(s.name+'：'+msg,true);if(running)queueMicrotask(updateScore);}));
  gate=new DecisionGate(controllers);
  document.body.classList.toggle('spectator',humanId<0);running=true;paused=false;acc=0;roundDelay=0;last=performance.now();
@@ -596,7 +638,7 @@ $('start').onclick=start;$('stop').onclick=stop;
 $('pause').onclick=()=>setPaused(!paused);
 const keySet=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space']);
 window.addEventListener('keydown',e=>{
- if($('report').open)return;
+ if(['report','replayDialog','insights','evaluation','versionDialog','backupDialog'].some(id=>$(id).open))return;
  if(e.code==='Escape'&&focused){focusMode(false);return;}
  if(e.target.closest?.('input,textarea,select,button,summary'))return;
  if(e.code==='KeyP'&&!e.repeat&&currentView==='arenaView'&&!e.ctrlKey&&!e.metaKey){setPaused(!paused);return;}
@@ -621,11 +663,13 @@ $('fire').addEventListener('pointerdown',e=>{if(!running||paused)return;input.bu
 for(const e of ['pointerup','pointercancel','lostpointercapture'])$('fire').addEventListener(e,()=>input.buttonFire=false);
 function human(){const k=input.keys,t=arena.tanks[humanId];return {moveX:input.move[0]+Number(k.has('KeyD')||k.has('ArrowRight'))-Number(k.has('KeyA')||k.has('ArrowLeft')),moveY:input.move[1]+Number(k.has('KeyS')||k.has('ArrowDown'))-Number(k.has('KeyW')||k.has('ArrowUp')),aim:input.mouse?Math.atan2(input.mouse.y-t.y,input.mouse.x-t.x):input.aim,fire:input.mouseFire||input.joyFire||input.buttonFire||k.has('Space')};}
 function tick(aiActions){
- const events=arena.step(activeSeats.map((s,i)=>arena.tanks[i].hp<=0?EMPTY_ACTION:s.kind==='human'?human():aiActions[i]||EMPTY_ACTION));
+ const actions=activeSeats.map((s,i)=>arena.tanks[i].hp<=0?EMPTY_ACTION:s.kind==='human'?human():aiActions[i]||EMPTY_ACTION);
+ recorder.capture(arena,actions);
+ const events=arena.step(actions);
  for(const e of events){
   if(e.type==='hit'){if(!fastMode()&&!reducedMotion?.matches)effects.push({x:e.x,y:e.y,color:seatColor(e.id),life:.34});log((e.id+1)+'号被命中'+(e.owner===e.id?' · 反弹自伤':''));}
   if(e.type==='elimination')log((e.id+1)+'号 '+activeSeats[e.id].name+' 淘汰');
-  if(e.type==='roundOver'||e.type==='matchOver'){log(e.winner===null?'平局':seatName(activeSeats,e.winner)+' 赢得'+(e.type==='matchOver'?'比赛':'本局'));series?.captureRound(arena,controllers.flatMap((c,i)=>c?.failed?[i]:[]));if(e.type==='matchOver')saveCompletedMatch();roundDelay=$('speed').value==='max' ? .04 : 1.7;}
+  if(e.type==='roundOver'||e.type==='matchOver'){log(e.winner===null?'平局':seatName(activeSeats,e.winner)+' 赢得'+(e.type==='matchOver'?'比赛':'本局'));series?.captureRound(arena,controllers.flatMap((c,i)=>c?.failed?[i]:[]),controllers);if(e.type==='matchOver')saveCompletedMatch();roundDelay=$('speed').value==='max' ? .04 : 1.7;}
  }
  if(effects.length)effects=effects.filter(e=>(e.life-=DT)>0);
 }
@@ -644,6 +688,7 @@ function refresh(){
  write($('pause'),paused?'继续':'暂停');
  write($('configTitle'),running?'下次开局设置':'对局设置');
  $('reviewMatch').hidden=!outcome||!series?.completed;
+ $('openEval').disabled=running;
  $('lastReport').hidden=!!outcome||running||!series?.completed;
  $('overlay').hidden=!outcome&&!fast;
  if(fast){
@@ -657,8 +702,23 @@ $('metrics').ontoggle=updateDetails;
 function saveCompletedMatch(){
  if(matchRecorded)return;matchRecorded=true;
  const result=series.finishMatch(arena);
- try{library.recordMatch(result);savedMatches++;
-  if(currentView==='historyView'&&!$('report').open)renderHistory();}
+ if(recorder.data){
+  result.replay=recorder.data;
+  // Bound the live series cache too. Archived recordings keep their own copy.
+  let left=750000;
+  for(let i=series.results.length-1;i>=0;i--){
+   const r=series.results[i];
+   if(!r.replay)continue;
+   if(r.replay.changes.length<=left)left-=r.replay.changes.length;
+   else delete r.replay;
+  }
+ }
+ else toast('本场动作过多，已保留战报，未录制回放。');
+ try{
+  const stored=library.recordMatch(result);savedMatches++;
+  if(result.replay&&!stored?.replay)toast('本场回放较大，仅本次可用。请在战报里导出。');
+  if(currentView==='historyView'&&!$('report').open)renderHistory();
+  if(currentView==='algorithmsView'&&!$('versionDialog').open)renderAlgorithms();}
  catch(error){toast('比赛结果尚未写入本地存储：'+error.message+'。可在连战结果中导出。',true);}
 }
 function finish(){

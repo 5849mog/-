@@ -1,3 +1,6 @@
+import {validEvaluation} from './evaluation.mjs';
+import {validVersions,versionOf,updatedVersion,switchVersion,credit} from './versions.mjs';
+import {validReplay} from './replay.mjs';
 import {validAllocation} from './allocation.mjs';
 import {RULES} from './engine.mjs';
 import {validateMap} from './maps.mjs';
@@ -8,10 +11,12 @@ const count=v=>Number.isFinite(Number(v))?Math.max(0,Math.min(1e9,Math.trunc(Num
 const timestamp=v=>Number.isFinite(Number(v))&&Number(v)>0&&Number(v)<=8640000000000000?Number(v):Date.now();
 const uuid=()=>globalThis.crypto?.randomUUID?.()??(Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));
 function algorithm(input){
+ if(!validVersions(input))throw new Error('版本记录无效');
  const name=clean(input.name,60),source=String(input.source??'');
  if(!name)throw new Error('请输入算法名称');
  if(!source.trim()||source.length>262144)throw new Error('算法代码不能为空或超过 256 KB');
- return {id:clean(input.id,100)||uuid(),name,author:clean(input.author,60),description:clean(input.description,500),source,tags:clean(input.tags,150),favorite:input.favorite===true,created:timestamp(input.created),updated:timestamp(input.updated),games:count(input.games),wins:Math.min(count(input.wins),count(input.games))};
+ return {id:clean(input.id,100)||uuid(),name,author:clean(input.author,60),description:clean(input.description,500),source,tags:clean(input.tags,150),favorite:input.favorite===true,created:timestamp(input.created),updated:timestamp(input.updated),games:count(input.games),wins:Math.min(count(input.wins),count(input.games)),
+  ...(input.versions?{revision:input.revision,versions:input.versions.map(versionOf)}:{})};
 }
 function mapRecord(input){
  const map=validateMap(input.map??input);
@@ -37,6 +42,9 @@ function roundDetails(r,n){
  const failed=r.failedSeats;
  if(Array.isArray(failed)&&failed.length<=n&&failed.every(i=>Number.isInteger(i)&&i>=0&&i<n))
   details.failedSeats=[...new Set(failed)];
+ if(Array.isArray(r.times)&&r.times.length===n&&r.times.every(h=>h===null||
+   Array.isArray(h)&&h.length>0&&h.length%2===0&&h.every((v,i)=>Number.isSafeInteger(v)&&
+    (i%2?v>0&&v<=r.ticks:v>=0&&(i<2||v>h[i-2])))))details.times=structuredClone(r.times);
  return details;
 }
 function validHistory(input){
@@ -44,11 +52,25 @@ function validHistory(input){
  const n=input.seats.length,validWinner=v=>Number.isInteger(v)&&v>=0&&v<n?v:null;
  const vec=v=>Array.isArray(v)&&v.length===n?v.map(count):Array(n).fill(0);
  const rounds=Array.isArray(input.rounds)?input.rounds.slice(0,15).filter(r=>r&&typeof r==='object').map(r=>({round:count(r.round),seed:Number(r.seed)>>>0,winner:validWinner(r.winner),ticks:count(r.ticks),hp:vec(r.hp),shots:vec(r.shots),hits:vec(r.hits),kills:vec(r.kills),...roundDetails(r,n)})):[];
- return {id:clean(input.id,100)||uuid(),date:timestamp(input.date),map:clean(input.map,60),mapKey:clean(input.mapKey,120),seed:input.seed===undefined||input.seed===null?null:Number(input.seed)>>>0,spawnOffset:count(input.spawnOffset)%n,roundTime:count(input.roundTime),roundsToWin:count(input.roundsToWin),ticks:count(input.ticks),rounds,winner:validWinner(input.winner),score:vec(input.score),seats:input.seats.map(s=>({key:clean(s?.key,120),name:clean(s?.name,60)}))};
+ const row={id:clean(input.id,100)||uuid(),date:timestamp(input.date),map:clean(input.map,60),mapKey:clean(input.mapKey,120),seed:input.seed===undefined||input.seed===null?null:Number(input.seed)>>>0,spawnOffset:count(input.spawnOffset)%n,roundTime:count(input.roundTime),roundsToWin:count(input.roundsToWin),ticks:count(input.ticks),rounds,winner:validWinner(input.winner),score:vec(input.score),seats:input.seats.map(s=>({key:clean(s?.key,120),name:clean(s?.name,60),...(Number.isSafeInteger(s?.revision)&&s.revision>0?{revision:s.revision}:{})}))};
+ if(input.replay&&validReplay({...row,replay:input.replay}))row.replay=structuredClone(input.replay);
+ return row;
+}
+export function replayFile(match){
+ const row=validHistory(match);
+ if(!row?.replay)throw new Error('这场比赛没有完整回放');
+ return JSON.stringify({type:'ricochet-replay',match:row});
+}
+export function readReplay(raw){
+ if(raw?.type!=='ricochet-replay'||!raw.match?.replay)throw new Error('请选择比赛回放文件');
+ const row=validHistory(raw.match);
+ if(!row?.replay||!sameData(row,raw.match))throw new Error('回放内容缺失或不匹配');
+ return row;
 }
 function sanitize(raw){
  const extract=(list,fn,cap)=>{const map=new Map();if(Array.isArray(list))for(const v of list.slice(0,cap)){try{const row=fn(v);if(row)map.set(row.id,row);}catch{}}return [...map.values()];};
- return {version:2,algorithms:extract(raw?.algorithms,algorithm,CAP.algorithms),maps:extract(raw?.maps,mapRecord,CAP.maps),history:extract(raw?.history,validHistory,CAP.history),settings:raw?.settings&&typeof raw.settings==='object'?raw.settings:{}};
+ return {version:2,algorithms:extract(raw?.algorithms,algorithm,CAP.algorithms),maps:extract(raw?.maps,mapRecord,CAP.maps),history:extract(raw?.history,validHistory,CAP.history),settings:raw?.settings&&typeof raw.settings==='object'?raw.settings:{},
+  ...(Array.isArray(raw?.evaluations)?{evaluations:extract(raw.evaluations,x=>validEvaluation(x)?structuredClone(x):null,12)}:{})};
 }
 // Startup can salvage individual rows. Restoring a backup must never silently drop,
 // truncate or repair data before replacing the user's current library.
@@ -116,7 +138,18 @@ export class Library {
    }
    this.lastRead=text;this.data=next;this.warning='';
  }
- saveAlgorithm(input){const old=this.data.algorithms.find(a=>a.id===input.id);const row=algorithm({...old,...input,updated:Date.now()});if(!old&&this.data.algorithms.length>=CAP.algorithms)throw new Error('算法库最多 100 条');this.commit({...this.data,algorithms:[row,...this.data.algorithms.filter(a=>a.id!==row.id)]});return row;}
+ saveAlgorithm(input){const old=this.data.algorithms.find(a=>a.id===input.id);const row=updatedVersion(old,algorithm({...old,...input,updated:old&&old.source===input.source?old.updated:Date.now()}));if(!old&&this.data.algorithms.length>=CAP.algorithms)throw new Error('算法库最多 100 条');this.commit({...this.data,algorithms:[row,...this.data.algorithms.filter(a=>a.id!==row.id)]});return row;}
+ activate(id,revision){
+  const current=this.data.algorithms.find(a=>a.id===id);
+  if(!current)throw new Error('算法已删除');
+  const row=switchVersion(current,revision);
+  this.commit({...this.data,algorithms:this.data.algorithms.map(a=>a.id===id?row:a)});
+  return row;
+ }
+ saveEvaluation(result){
+  if(!validEvaluation(result))throw new Error('评测报告缺少数据');
+  this.commit({...this.data,evaluations:[structuredClone(result),...(this.data.evaluations||[])].slice(0,12)});
+ }
  saveMap(input){const old=this.data.maps.find(a=>a.id===input.id);const row=mapRecord({...old,...input,updated:Date.now()});if(!old&&this.data.maps.length>=CAP.maps)throw new Error('地图库最多 80 张');this.commit({...this.data,maps:[row,...this.data.maps.filter(a=>a.id!==row.id)]});return row;}
  remove(kind,id){
    if(!['algorithms','maps'].includes(kind))throw new Error('Invalid library kind');
@@ -132,11 +165,22 @@ export class Library {
  settings(settings){this.commit({...this.data,settings:structuredClone(settings)});}
  recordMatch(input){
   const row=validHistory({...input,date:Date.now()});if(!row)throw new Error('无效对局记录');if(this.data.history.some(h=>h.id===row.id))return;
-  const algorithms=this.data.algorithms.map(a=>{
-   const count=row.seats.filter(s=>s.key==='custom:'+a.id).length,win=row.winner!==null&&row.seats[row.winner].key==='custom:'+a.id?1:0;
-   return {...a,games:a.games+count,wins:a.wins+win};
+  const algorithms=this.data.algorithms.map(a=>credit(a,row.seats,row.winner));
+  // Keep normal archive entries even when recordings outgrow local storage.
+  let budget=1500000;
+  const history=[row,...this.data.history].slice(0,CAP.history).map(h=>{
+   if(!h.replay)return h;
+   const size=h.replay.changes.length*78+JSON.stringify(h.replay.map).length;
+   if(size<=budget){budget-=size;return h;}
+   const {replay,...summary}=h;return summary;
   });
-  this.commit({...this.data,algorithms,history:[row,...this.data.history].slice(0,CAP.history)});
+  try{this.commit({...this.data,algorithms,history});}
+  catch(e){
+   if(!history[0].replay||!e.message.includes('存储失败'))throw e;
+   const {replay,...summary}=history[0];history[0]=summary;
+   this.commit({...this.data,algorithms,history});
+  }
+  return history[0];
  }
  export(){return JSON.stringify(this.data);}
  import(raw,{mode='restore'}={}){
@@ -147,6 +191,11 @@ export class Library {
     next[key]=current.concat(next[key].filter(row=>!ids.has(row.id)));
     if(key==='history')next.history.sort((a,b)=>b.date-a.date);
     if(next[key].length>limit)throw new Error('合并后超过容量限制，已取消合并，原数据保留');
+   }
+   if(this.data.evaluations||next.evaluations){
+    const old=this.data.evaluations||[],ids=new Set(old.map(x=>x.id));
+    next.evaluations=old.concat((next.evaluations||[]).filter(x=>!ids.has(x.id))).sort((a,b)=>b.date-a.date);
+    if(next.evaluations.length>12)throw new Error('合并将超出评测报告容量，未更改本机数据');
    }
    next.settings=this.data.settings;
   }else if(mode!=='restore')throw new Error('未知的备份导入方式');

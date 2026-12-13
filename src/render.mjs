@@ -15,7 +15,7 @@ export function drawMap(ctx,map,{grid=true,spawns=false,preview=false}={}){
 }
 export function previewMap(canvas,map){canvas.width=360;canvas.height=Math.round(360*map.height/map.width);const ctx=canvas.getContext('2d');ctx.save();ctx.scale(canvas.width/map.width,canvas.height/map.height);drawMap(ctx,map,{spawns:true,grid:false,preview:true});ctx.restore();}
 const backgrounds=new WeakMap();
-export function renderArena(canvas,arena,effects,humanId=-1){
+export function renderArena(canvas,arena,effects,humanId=-1,replay=false){
  const {map,tanks,bullets}=arena;
  // Render at display resolution, capped to avoid huge allocations on high-DPI mobile devices.
  const ratio=map.width/map.height;
@@ -25,7 +25,12 @@ export function renderArena(canvas,arena,effects,humanId=-1){
  }
  const display=canvas.clientWidth||960;
  const width=Math.max(256,Math.min(1920,Math.round(1920*ratio),Math.round(display*Math.min(globalThis.devicePixelRatio||1,2))));
- const unit=map.width/display;
+ const focus=replay?tanks[humanId]:null;
+ const zoom=focus?Math.max(1.65,Math.min(6,map.width/490)):1;
+ const w=map.width/zoom,h=map.height/zoom;
+ const left=focus?Math.max(0,Math.min(map.width-w,focus.x-w/2)):0;
+ const top=focus?Math.max(0,Math.min(map.height-h,focus.y-h/2)):0;
+ const unit=w/display;
  const height=Math.round(width*map.height/map.width);
  if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
 
@@ -35,10 +40,11 @@ export function renderArena(canvas,arena,effects,humanId=-1){
   const bg=typeof OffscreenCanvas!=='undefined'?new OffscreenCanvas(width,height):document.createElement('canvas');bg.width=width;bg.height=height;
   const bctx=bg.getContext('2d');bctx.setTransform(sx,0,0,sy,0,0);drawMap(bctx,map);cache={map,width,height,bg};backgrounds.set(canvas,cache);
  }
- ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(cache.bg,0,0);ctx.setTransform(sx,0,0,sy,0,0);
+ ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(cache.bg,left*sx,top*sy,w*sx,h*sy,0,0,width,height);ctx.setTransform(sx*zoom,0,0,sy*zoom,-left*sx*zoom,-top*sy*zoom);
  // Omit overlapping numbers when a whole arena is scaled down on a small screen.
  const dense=tanks.length>5&&65/unit<7*String(tanks.length).length+4;
  for(const t of tanks){
+  if(focus&&(t.x<left-45||t.x>left+w+45||t.y<top-45||t.y>top+h+45))continue;
   const col=seatColor(t.id);ctx.save();ctx.translate(t.x,t.y);ctx.globalAlpha=t.hp>0?1:.22;ctx.rotate(t.heading);
   ctx.fillStyle='#0b151b';ctx.fillRect(-20,-17,40,10);ctx.fillRect(-20,7,40,10);ctx.fillStyle=col;ctx.fillRect(-15,-11,30,22);ctx.fillStyle='#121e27';ctx.fillRect(-12,-7,14,14);ctx.fillStyle=col;ctx.fillRect(7,-6,5,12);
   ctx.restore();ctx.save();ctx.translate(t.x,t.y);ctx.rotate(t.aim);ctx.globalAlpha=t.hp>0?1:.22;ctx.strokeStyle='#07131b';ctx.lineWidth=11;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(27,0);ctx.stroke();ctx.strokeStyle=col;ctx.lineWidth=7;ctx.stroke();ctx.fillStyle='#182b38';ctx.beginPath();ctx.arc(0,0,9,0,Math.PI*2);ctx.fill();ctx.strokeStyle=col;ctx.lineWidth=2;ctx.stroke();ctx.restore();
@@ -54,10 +60,11 @@ export function renderArena(canvas,arena,effects,humanId=-1){
  }
  for(const b of bullets){ctx.strokeStyle=seatColor(b.owner)+'77';ctx.lineWidth=Math.max(2,unit);ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(b.x-b.vx*.035,b.y-b.vy*.035);ctx.stroke();ctx.fillStyle=seatColor(b.owner);ctx.beginPath();ctx.arc(b.x,b.y,Math.max(3.5,1.6*unit),0,Math.PI*2);ctx.fill();}
  const player=tanks[humanId];
- if(tanks.length>5&&player?.hp>0){
+ if((focus||tanks.length>5)&&player?.hp>0){
   ctx.beginPath();ctx.arc(player.x,player.y,Math.max(24,10*unit),0,Math.PI*2);
   ctx.strokeStyle='#0c1016';ctx.lineWidth=4*unit;ctx.stroke();
   ctx.strokeStyle='#fff';ctx.lineWidth=2*unit;ctx.stroke();
  }
  for(const e of effects){ctx.globalAlpha=e.life/.34;ctx.strokeStyle=e.color;ctx.lineWidth=3;ctx.beginPath();ctx.arc(e.x,e.y,8+(1-e.life/.34)*35,0,Math.PI*2);ctx.stroke();ctx.globalAlpha=1;}
+ return {x:left,y:top,w,h};
 }

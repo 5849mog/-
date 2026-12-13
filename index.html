@@ -72,6 +72,7 @@
     <label for="mapSelect">比赛地图</label><select id="mapSelect"></select>
     <button id="resetOffset" class="link" hidden></button>
     <p class="tip" id="arenaSize" hidden></p>
+    <button id="openEval" class="link" hidden>标准评测 ↗</button>
     <details id="rules"><summary>比赛规则 <span id="rulesBrief"></span></summary>
     <div class="pair"><div><label for="seed">地图种子</label><input id="seed" type="number" min="0" max="4294967295" value="5849"></div><div><label for="wins">目标胜局</label><select id="wins"><option value="1">1</option><option value="3" selected>3</option><option value="5">5</option></select></div></div>
     <div class="pair"><div><label for="roundTime">单局限时</label><select id="roundTime"><option value="30">30 秒</option><option value="60">60 秒</option><option value="95" selected>95 秒</option><option value="150">150 秒</option></select></div><div id="batchField"><label for="batch">连战场数</label><select id="batch"><option value="1">1 场</option><option value="3">3 场</option><option value="5">5 场</option><option value="10">10 场</option><option value="20">20 场</option></select></div></div>
@@ -121,8 +122,9 @@
 </aside>
 </main>
 <main id="historyView" class="view single-page" hidden>
- <section class="workspace-main"><div class="section-header"><div><h1>比赛档案</h1><p>完整结束的比赛会自动保存，并累计自定义算法战绩。</p></div><div class="editor-actions"><button id="exportHistory">导出战绩 CSV</button><button id="exportBackup" class="primary">导出完整备份</button><button id="importBackup">从备份恢复</button><input id="backupFile" type="file" accept=".json,application/json" hidden></div></div>
- <div id="historyList" class="library-list"></div><button id="moreHistory" class="wide" hidden>加载更多</button><p class="tip">换设备时，请导出完整备份，再在新设备上选择「从备份恢复」。备份包含本机已保存的算法、地图、战绩和对局设置。</p></section>
+ <section class="workspace-main"><div class="section-header"><div><h1>比赛档案</h1><p>完整结束的比赛会自动保存，并累计自定义算法战绩。</p></div><div class="editor-actions"><button id="importReplay">导入回放</button><input type="file" id="replayFile" accept=".json,application/json" hidden><button id="exportHistory">导出战绩 CSV</button><button id="exportBackup" class="primary">导出完整备份</button><button id="importBackup">从备份恢复</button><input id="backupFile" type="file" accept=".json,application/json" hidden></div></div>
+ <details id="evalHistory" hidden><summary>标准评测报告</summary><div id="evalHistoryList"></div></details>
+ <div id="historyList" class="library-list"></div><button id="moreHistory" class="wide" hidden>加载更多</button><p class="tip">回放优先保留近期比赛，请及时导出重要回放。换设备时，请导出完整备份，再在新设备上选择「从备份恢复」。备份包含本机已保存的算法、地图、战绩和对局设置。</p></section>
 </main>
 <dialog class="panel" id="report" aria-labelledby="reportTitle">
   <div class="panel-title">
@@ -146,6 +148,7 @@
       <option value="seat">按席位</option>
     </select>
   </div>
+  <button id="playReport" class="link" hidden>观看本场回放 ↗</button>
   <p id="reportSummary" class="tip"></p>
   <div id="reportBars" role="group" aria-label="选手对比，选择席位查看明细"></div>
   <p id="reportHint" class="tip"></p>
@@ -174,6 +177,44 @@
     <button id="restoreBackup" class="primary">完整恢复</button>
   </div>
 </dialog>
-<footer>Ricochet Lab　·　v0.9.0　·　数据保存在本机浏览器</footer>
+<dialog class="panel studio replay" id="replayDialog" aria-labelledby="replayTitle">
+ <div class="panel-title"><h2 id="replayTitle">比赛回放</h2><button class="link" id="exportReplay">导出回放</button><button id="exitReplay">关闭</button></div>
+ <canvas id="replayCanvas" aria-label="点击选手跟随，再点空白回到全景"></canvas>
+ <p id="replayTime" class="tip"></p>
+ <input id="timeline" aria-label="回放进度" type="range" min="0" step="1" value="0">
+ <div class="transport">
+  <button id="prevFrame" aria-label="上一帧">−1 帧</button><button class="primary" id="playReplay">播放</button><button id="nextFrame" aria-label="下一帧">+1 帧</button>
+  <select id="replaySpeed" aria-label="播放速度"><option value="0.1">0.1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+ </div>
+ <div class="pair"><select id="jumpEvent" aria-label="跳至关键时刻"></select><select id="followSeat" aria-label="跟随席位"></select></div>
+ <p class="tip">点击画面中的选手跟随，点击空白处恢复全景。回放只读取操作记录。</p>
+</dialog>
+<dialog class="panel studio" id="versionDialog" aria-labelledby="versionTitle">
+ <div class="panel-title"><h2 id="versionTitle">版本历史</h2><button id="closeVersions">关闭</button></div>
+ <label for="versionPick">选择保存版本</label><select id="versionPick"></select>
+ <p id="versionStats" class="tip"></p>
+ <div class="editor-actions"><button id="versus" class="primary">对战当前版本</button><button id="rollback">切换到此版本</button><button id="versionFile">导出 JS</button></div>
+ <p class="tip" id="diffHint"></p><pre id="diff" tabindex="0"></pre>
+ <p class="notice" id="versionMessage" role="status"></p>
+</dialog>
+<dialog class="panel studio" id="evaluation" aria-labelledby="evaluationTitle">
+ <div class="panel-title"><h2 id="evaluationTitle">标准评测</h2><button id="closeEvaluation">关闭</button></div>
+ <section id="evalSetup">
+  <div class="pair"><div><label for="evalType">项目</label><select id="evalType"><option value="duel">两两单挑</option><option value="melee">轮换混战</option></select></div>
+  <div><label for="evalMap">地图范围</label><select id="evalMap"><option value="suite">全部内置地图</option><option value="current">当前地图</option></select></div></div>
+  <div class="pair"><div><label for="evalCycles">每图轮次</label><select id="evalCycles"><option value="1">1 轮</option><option value="3">3 轮</option><option value="5">5 轮</option></select></div>
+  <div><label for="evalSeed">起始种子</label><input id="evalSeed" type="number" min="0" max="4294967295" step="1"></div></div>
+  <p class="tip" id="evalRoster"></p>
+  <p class="tip">同图、同种子，所有选手轮流使用每个出生点。每场一局，同一算法的重复席位合并为一个参赛方。算法异常的整组换位赛不计入比较。请只运行可信代码。</p>
+ </section>
+ <div class="editor-actions"><button id="runEvaluation" class="primary">开始评测</button><button id="cancelEvaluation" hidden>停止</button><button id="saveEvaluation" hidden>导出报告</button></div>
+ <progress id="evalProgress" hidden></progress><p class="notice" id="evalStatus" role="status"></p>
+ <div id="evalResult"></div>
+</dialog>
+<dialog class="panel studio" id="insights" aria-labelledby="insightTitle">
+ <div class="panel-title"><h2 id="insightTitle">战绩趋势</h2><button id="closeInsight">关闭</button></div>
+ <select id="insightVersion" aria-label="统计版本"></select><div id="insightBody"></div>
+</dialog>
+<footer>Ricochet Lab　·　v0.10.0　·　数据保存在本机浏览器</footer>
 <script type="module" src="./src/app.mjs"></script>
 </body></html>

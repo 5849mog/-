@@ -1,3 +1,4 @@
+import {advancedRows,combineTimes,identity} from './analysis.mjs';
 import {DT} from './engine.mjs';
 
 // Only sort seat indices. Stats, colors, opponent lookups and exports use original IDs.
@@ -27,6 +28,7 @@ export function performanceRows(rounds){
   return row;
  });
  if(!detailed)return rows;
+ advancedRows(rounds,rows);
  for(const r of rounds){
   const lastHit=rows.map(()=>0),lastOwner=[],contributors=[];
   for(const [tick,from,to,bounces] of r.impacts){
@@ -57,12 +59,12 @@ export const percent=value=>value==null?'—':decimal(value)+'%';
 export const seconds=value=>value==null?'—':(value>0&&value<.05?'<0.1':decimal(value))+' 秒';
 
 export function roundCsvRows(match){
- const header=['地图','本局种子','局次','局时(秒)','席位','选手','本局胜者','剩余HP','射击','命中','命中率','淘汰','反弹命中','承伤','自伤','净伤害','存活(秒)','存活占比','首次命中(秒)','移动距离','助攻','算法异常'];
+ const header=['地图','本局种子','局次','局时(秒)','席位','选手','本局胜者','剩余HP','射击','命中','命中率','淘汰','反弹命中','承伤','自伤','净伤害','存活(秒)','存活占比','首次命中(秒)','移动距离','助攻','算法异常','排名','前25%','曾落后','逆转获胜','平均决策ms','P95决策ms'];
  const fixed=v=>v==null?'':Number(v.toFixed(3));
  const rate=v=>v==null?'':percent(v);
  return [header,...match.rounds.flatMap(r=>performanceRows([r]).map((p,i)=>[
   match.map,r.seed,r.round,fixed(r.ticks*DT),i+1,match.seats[i].name,r.winner===null?'平局':r.winner===i?'是':'否',
-  p.hp,p.shots,p.hits,rate(p.accuracy),p.kills,p.bank,p.received,p.self,p.net,fixed(p.alive),rate(p.survival),fixed(p.first),fixed(p.distance),p.assists,p.failed==null?'':p.failed?'是':'否'
+  p.hp,p.shots,p.hits,rate(p.accuracy),p.kills,p.bank,p.received,p.self,p.net,fixed(p.alive),rate(p.survival),fixed(p.first),fixed(p.distance),p.assists,p.failed==null?'':p.failed?'是':'否',fixed(p.rank),p.top==null?'':rate(p.top),p.behind??'',p.turns??'',fixed(p.average),fixed(p.p95)
  ]))];
 }
 
@@ -71,7 +73,7 @@ export function roundCsvRows(match){
 export function algorithmRows(seats,rows,roundCount){
  const groups=new Map();
  seats.forEach(({key,name},i)=>{
-  const id=key||i;
+  const id=key?identity(seats[i]):i;
   if(!groups.has(id))groups.set(id,{name,members:[]});
   groups.get(id).members.push(i);
  });
@@ -83,6 +85,9 @@ export function algorithmRows(seats,rows,roundCount){
   if(rows[0].against){
    for(const k of ['bank','received','self','net','distance','alive','assists'])group[k]=sum(k)/samples;
    group.survival=rows[0].survival==null?null:sum('survival')/members.length;
+   group.rank=sum('rank')/members.length;group.top=sum('top')/members.length;
+   group.comeback=sum('behind')?100*sum('turns')/sum('behind'):null;
+   if(rows[0].histograms)Object.assign(group,combineTimes(members.flatMap(i=>rows[i].histograms)));
    group.failed=members.filter(i=>rows[i].failed).length;
   }
   return group;

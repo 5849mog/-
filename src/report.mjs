@@ -1,3 +1,5 @@
+import {ms,identity} from './analysis.mjs';
+import {showReplay} from './replay-view.mjs';
 import {$,element,button,option,seatName,download} from './ui.mjs';
 import {write} from './hud.mjs';
 import {DT} from './engine.mjs';
@@ -15,11 +17,16 @@ const metrics={
  received:['承受伤害','来自对手和自身的全部有效伤害。'],
  net:['净伤害','命中对手次数减去承受伤害，向左为负。'],
  survival:['存活占比','存活时间 ÷ 所选各局总时长。',percent],
+ rank:['平均排名','存活者按剩余生命排名，出局越晚排名越高。并列取平均名次，越小越好。'],
+ top:['前 25% 率','进入前四分之一的局数占比，席位数向上取整。',percent],
+ comeback:['逆转率','曾在存活时落后其他选手生命值，最终获胜的比例。',percent],
+ average:['平均决策','每次决策耗时，含自定义算法通信等待。越小越快。',ms],
+ p95:['P95 决策','95% 的决策用时不超过该值。',ms],
  distance:['移动距离','按实际走过的地图距离累计，原地撞墙不计。']
 };
 export function showReport(matches,onClose){
  const mode=$('reportMode');
- let grouped=false,allGames=false,individual,rounds,seat=matches.at(-1).winner??0;
+ let lastLower=false,grouped=false,allGames=false,individual,rounds,seat=matches.at(-1).winner??0;
  const dialog=$('report'),game=$('reportGame'),scope=$('reportRound'),metric=$('reportMetric');
  const bars=$('reportBars'),order=$('reportOrder');
  const columns=['outgoing','incoming'];
@@ -54,6 +61,8 @@ export function showReport(matches,onClose){
   if(grouped&&p.net!=null){
    items.push(['平均净伤害',decimal(p.net)],['平均存活',seconds(p.alive)],['平均移动',decimal(p.distance)],['异常席位',p.failed]);
   }
+  if(p.rank!=null)items.push(['平均排名',decimal(p.rank)],['前 25% 率',percent(p.top)],['逆转率',percent(p.comeback)]);
+  if(p.decisions)items.push(['平均决策',ms(p.average)],['P95 决策',ms(p.p95)],['决策次数',p.decisions]);
   $('playerStats').replaceChildren(...items.map(([key,value])=>{
    const cell=element('div');cell.append(element('dt','',key),element('dd','',value));return cell;
   }));
@@ -115,6 +124,7 @@ export function showReport(matches,onClose){
   const previous=metric.value,keys=Object.keys(metrics).filter(k=>Object.hasOwn(rows[0],k)&&(k!=='assists'||individual.length>2));
   metric.replaceChildren(...keys.map(k=>option(k,metrics[k][0])));
   metric.value=keys.includes(previous)?previous:'accuracy';
+  if(previous!==metric.value)order.value='desc';
   order.options[2].textContent=grouped?'按出场':'按席位';
   chart();showPlayer(selected);
  }
@@ -132,26 +142,33 @@ export function showReport(matches,onClose){
  function changeMatch(){
   allGames=game.value==='all';
   match=allGames?matches[0]:matches[Number(game.value)];
+  $('playReport').hidden=allGames||!match.replay;
+  $('playReport').onclick=()=>showReplay(match);
   scope.disabled=allGames;
   scope.replaceChildren(option('-1',allGames?'全部局次':'整场 · '+match.rounds.length+' 局'));
   if(!allGames)match.rounds.forEach((r,i)=>scope.append(
    option(String(i),'第 '+r.round+' 局 · '+(r.winner===null?'平局':(r.winner+1)+' 号胜'))));
   scope.value='-1';changeRound();
  }
- mode.hidden=new Set(matches[0].seats.map(s=>s.key)).size===matches[0].seats.length;
+ mode.hidden=new Set(matches[0].seats.map(identity)).size===matches[0].seats.length;
  mode.value='seat';
  mode.onchange=()=>{grouped=mode.value==='algorithm';refreshRows();};
  game.hidden=matches.length===1;
  game.replaceChildren(...matches.map((m,i)=>option(String(i),'第 '+(i+1)+' 场 · 种子 '+m.seed)));
  if(matches.length>1)game.append(option('all','汇总全部 '+matches.length+' 场'));
  game.value=String(matches.length-1);metric.value='accuracy';order.value='desc';
- game.onchange=changeMatch;scope.onchange=changeRound;metric.onchange=order.onchange=chart;
+ game.onchange=changeMatch;scope.onchange=changeRound;order.onchange=chart;
+ metric.onchange=()=>{
+  if(order.value!=='seat'&&['rank','average','p95'].includes(metric.value))order.value='asc';
+  else if(order.value!=='seat'&&order.value==='asc'&&lastLower)order.value='desc';
+  lastLower=['rank','average','p95'].includes(metric.value);chart();
+ };
  $('roundCsv').onclick=()=>download(allGames?'ricochet-series.csv':'ricochet-rounds-'+(match.seed??'archive')+'.csv',
   csvRows(allGames?seriesCsvRows(matches):roundCsvRows(match)),'text/csv;charset=utf-8');
  dialog.onclose=()=>{
   bars.replaceChildren();$('opponents').replaceChildren();
   for(const key of columns)$(key+'Sort').onclick=null;
-  mode.onchange=game.onchange=scope.onchange=metric.onchange=order.onchange=$('roundCsv').onclick=dialog.onclose=null;
+  $('playReport').onclick=mode.onchange=game.onchange=scope.onchange=metric.onchange=order.onchange=$('roundCsv').onclick=dialog.onclose=null;
   onClose();
  };
  changeMatch();dialog.showModal();dialog.scrollTop=0;

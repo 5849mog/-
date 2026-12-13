@@ -288,3 +288,42 @@ textarea{resize:vertical;display:block;min-height:85px}
 #seatControls,#seriesStandings,#seatStats,#reportBars{max-height:270px;overflow:auto}
 #scoreboard{grid-auto-columns:minmax(min(20%,120px),1fr);overflow-x:auto;scrollbar-width:thin}
 .history-players,#report .opponent-list{max-height:240px;overflow:auto}
+
+/* Analysis and playback share a compact, keyboard-accessible dialog layout. */
+.studio{width:min(760px,96vw);max-height:92dvh;overscroll-behavior:contain;color:var(--text);padding:18px}
+.studio::backdrop{background:#070b13cc}
+.studio .panel-title{position:sticky;top:-18px;z-index:2;background:var(--panel);padding:6px 0}
+.studio h2{overflow-wrap:anywhere}
+.studio h3{margin:18px 0 8px}
+.studio progress{width:100%;accent-color:var(--accent);margin-top:12px;height:8px}
+#evalRoster{max-height:6em;overflow:auto}
+#evaluation{width:min(980px,96vw)}
+#evalHistoryList{display:grid;justify-items:start}
+#evalHistoryList button{white-space:normal;text-align:left}
+#openEval{display:block;margin-left:auto}
+#replayCanvas{width:min(100%,calc(53dvh * var(--ratio,1.6)));margin:auto;cursor:crosshair;border-radius:9px}
+#timeline{accent-color:var(--accent);padding:0;margin:0;cursor:pointer}
+.transport{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 10px}
+.transport>*{padding-inline:4px}
+#diff{max-height:46dvh;overflow:auto;background:#0b1119;tab-size:2;font:13px/1.7 ui-monospace,monospace;padding:12px;border-radius:9px}
+.added{color:var(--accent);background:#18312e}
+.removed{color:var(--error);background:#392127}
+.data-scroll{max-height:40dvh;overflow:auto;margin:12px 0 16px;border:1px solid var(--line);border-radius:10px}
+.data-scroll table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px;white-space:nowrap;text-align:right}
+.data-scroll :is(th,td){padding:10px 12px;border-bottom:1px solid var(--line)}
+.data-scroll th{background:#1d2733}
+.data-scroll thead th{position:sticky;top:0;color:var(--muted);z-index:1}
+.data-scroll th:first-child{position:sticky;left:0;text-align:left;color:var(--accent);max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.data-scroll thead th:first-child{z-index:2}
+.radar{width:min(100%,420px);margin:12px auto}
+.trend{position:relative;height:104px;display:flex;gap:0;align-items:stretch;border-bottom:1px solid var(--line)}
+.trend button{flex:1;display:flex;align-items:flex-end;padding:0;border-radius:4px;border:0;background:var(--field)}
+.trend canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.trend i{background:#23564e;width:calc(100% - 2px);min-height:2px;border-radius:4px 4px 0 0}
+@media(max-width:540px){
+ .studio{padding:12px}
+ .studio .panel-title{top:-12px}
+ .studio select{padding-inline:4px;font-size:14px}
+ .data-scroll th:first-child{max-width:112px}
+ .transport{gap:4px;font-size:13px}
+}

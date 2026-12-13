@@ -12,7 +12,7 @@ export const DEFAULT_SOURCE = `function decide(state) {
 export class BotController {
   constructor(kind,source,onError=()=>{},{workerFactory=()=>new Worker(new URL('./bot-worker.js',import.meta.url)),timeout=DECISION_TIMEOUT}={}){
     this.kind=kind;this.source=source;this.onError=onError;this.timeout=timeout;
-    this.ready=kind!=='custom';this.failed=false;this.disposed=false;this.request=0;this.pending=null;this.lastElapsed=0;this.maxElapsed=0;this.decisions=0;
+    this.ready=kind!=='custom';this.failed=false;this.disposed=false;this.request=0;this.pending=null;this.lastElapsed=0;this.maxElapsed=0;this.decisions=0;this.samples=[];
     this.whenReady=new Promise(resolve=>{this.resolveReady=resolve;});
     if(kind!=='custom')this.resolveReady(true);else this.init(workerFactory);
   }
@@ -38,7 +38,7 @@ export class BotController {
     clearTimeout(this.timer);
     if(!this.pending)return;
     const p=this.pending;this.pending=null;
-    this.lastElapsed=performance.now()-p.started;this.maxElapsed=Math.max(this.maxElapsed,this.lastElapsed);this.decisions++;
+    this.lastElapsed=performance.now()-p.started;this.maxElapsed=Math.max(this.maxElapsed,this.lastElapsed);this.decisions++;this.samples.push(this.lastElapsed);
     p.resolve(action);
   }
   fail(message){
@@ -51,7 +51,7 @@ export class BotController {
     if(this.failed||this.disposed)return EMPTY_ACTION;
     if(this.kind!=='custom'){
       const start=performance.now();
-      try{const action=getAction(this.kind,state);this.lastElapsed=performance.now()-start;this.maxElapsed=Math.max(this.maxElapsed,this.lastElapsed);this.decisions++;return action;}
+      try{const action=getAction(this.kind,state);this.lastElapsed=performance.now()-start;this.maxElapsed=Math.max(this.maxElapsed,this.lastElapsed);this.decisions++;this.samples.push(this.lastElapsed);return action;}
       catch(error){this.fail(error.message);return EMPTY_ACTION;}
     }
     if(!this.ready)return this.whenReady.then(ok=>ok?this.requestDecision(state):EMPTY_ACTION);
