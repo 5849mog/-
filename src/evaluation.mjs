@@ -69,13 +69,19 @@ function finishStats(s){
   accuracy:s.shots?100*s.hits/s.shots:null,survival:n?s.survival/n:null,
   ...combineTimes([[...hist].flat()])};
 }
-export async function evaluate(config,{signal=new AbortController().signal,progress=()=>{},run=trial}={}){
+export async function evaluate(config,{signal=new AbortController().signal,progress=()=>{},onCycle,run=trial}={}){
  const {seats,maps,type,cycles,seed,seconds}=config;
  if(seats.length<2||!maps.length||!Number.isInteger(cycles)||cycles<1)throw new Error('至少需要两位 AI 和一张地图');
  const players=seats.map(()=>empty()),byMap=maps.map(()=>seats.map(()=>({games:0,wins:0,points:emptyPoints()})));
  const pairs=new Map();
  let completed=0,excluded=0;
- const total=trialCount(config);
+ const total=trialCount(config),perCycle=total/cycles;
+ function report(finished){
+  return {indexVersion:INDEX_VERSION,id:globalThis.crypto?.randomUUID?.()??(Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)),date:Date.now(),type,cycles:finished,seed,seconds,total:finished*perCycle,excluded,
+   players:players.map((s,i)=>({name:seats[i].name,key:seats[i].key,revision:seats[i].revision??0,...finishStats(s)})),
+   maps:maps.map((m,i)=>({name:m.name,results:byMap[i].map(({games,wins,points})=>({games,wins,index:scoreFrom(points,games).index}))})),
+   pairs:Array.from(pairs.values(),p=>p.slice())};
+ }
  for(const block of schedule(config)){
   const set=[];
   for(let offset=0;offset<block.ids.length;offset++){
@@ -107,11 +113,14 @@ export async function evaluate(config,{signal=new AbortController().signal,progr
     });
    }
   }
-  await yieldUI();
+  // Only publish after all maps and opponent pairs have had their rotation.
+  signal.throwIfAborted();
+  if(completed<total){
+   if(onCycle&&completed%perCycle===0)onCycle(report(completed/perCycle));
+   await yieldUI();
+  }
  }
- return {indexVersion:INDEX_VERSION,id:globalThis.crypto?.randomUUID?.()??(Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)),date:Date.now(),type,cycles,seed,seconds,total,excluded,
-  players:players.map((s,i)=>({name:seats[i].name,key:seats[i].key,revision:seats[i].revision??0,...finishStats(s)})),
-  maps:maps.map((m,i)=>({name:m.name,results:byMap[i].map(({games,wins,points})=>({games,wins,index:scoreFrom(points,games).index}))})),pairs:[...pairs.values()]};
+ return report(cycles);
 }
 export function validEvaluation(x){
  const nonneg=n=>Number.isSafeInteger(n)&&n>=0;

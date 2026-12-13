@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {compareRatings,criteria,historyRatings,mapSensitivity,roundPoints,scoreRounds} from '../src/rating.mjs';
+import {sampleLabel,compareRatings,criteria,historyRatings,mapSensitivity,roundPoints,scoreRounds} from '../src/rating.mjs';
 import {identity} from '../src/analysis.mjs';
 import {algorithmRows,performanceRows,roundCsvRows} from '../src/performance.mjs';
 
@@ -120,4 +120,19 @@ test('no stability verdict for incomplete schedules, missing data, identical pic
  assert.equal(partial.omitted,undefined);
  r.players[0].games=0;
  assert.equal(compareRatings(r,0,1),null);
+});
+
+test('daily samples count unique completed rounds, even when a match is still open',()=>{
+ const rounds=Array.from({length:6},(_,i)=>({...(i?draw:win),round:i+1,seed:100+i}));
+ const h={seats,map:'X',seed:100,roundTime:30,roundsToWin:5,rounds,partial:true};
+ const score=history=>historyRatings(history).get(identity(seats[0]));
+ const first=score([{...h,rounds:rounds.slice(0,1)}]);
+ assert.equal(first.samples,1);assert.equal(first.swing,null);assert.match(sampleLabel(first),/暂定/);
+ const all=score([h,{...h,roundsToWin:3,rounds:rounds.slice(0,3)},{...h,rounds:[{...win,failedSeats:[0]}]}]);
+ assert.equal(all.samples,6);assert.equal(all.maps,1);
+ assert.doesNotMatch(sampleLabel(all),/暂定/);
+ close(all.index,350/6);close(all.swing,350/6-50);
+ assert.deepEqual(score([{...h,partial:false}]),all);
+ const rotated=score([h,{...h,spawnOffset:1,rounds:[rounds[0]]}]);
+ assert.equal(rotated.samples,7);
 });

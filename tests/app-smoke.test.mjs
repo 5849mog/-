@@ -625,3 +625,93 @@ test('archived benchmarks compare, swap and flag map reversals without changing 
  for(const m of report.maps)for(const v of m.results)delete v.index;
  show();assert.equal(getPanel(),undefined);by('closeEvaluation').click();
 });
+
+test('a first-to-five match saves each completed round, including an early stop and backup',async t=>{
+ const {ids,scheduled,stored,nav}=harness(),by=id=>ids.get(id);
+ let blob,now=performance.now();
+ t.mock.method(URL,'createObjectURL',v=>{blob=v;return 'blob:rounds';});
+ const timeout=globalThis.setTimeout;
+ t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>timeout(fn,ms,...args).unref());
+ await import('../src/app.mjs?round-checkpoints');
+ by('allAI').click();by('speed').value='max';by('roundTime').value='30';by('wins').value='5';
+ const data=()=>JSON.parse(stored.get('ricochet-lab-v2'));
+ by('start').click();
+ function through(n){
+  for(let i=0;i<5000&&(data().history[0]?.rounds.length??0)<n;i++)scheduled.shift()(now+=100);
+  assert.equal(data().history.length,1);
+  const h=data().history[0];
+  assert.equal(h.rounds.length,n);assert.equal(h.partial,true);
+  assert.equal(h.winner,null);assert.equal(h.replay,undefined);
+  assert.equal(by('start').disabled,true);
+  return h;
+ }
+ const first=through(1),second=through(2);
+ assert.equal(first.id,second.id);
+ assert.deepEqual(first.rounds[0],second.rounds[0]);
+ scheduled.shift()(now+=100);
+ by('speed').value='1';scheduled.shift()(now+=20);
+ by('stop').click();
+ assert.deepEqual(data().history,[second]);
+ assert.match(by('resultInfo').textContent,/已结算 2 局/);
+ assert.equal(by('reviewMatch').hidden,false);by('reviewMatch').click();
+ assert.match(by('reportSummary').textContent,/未完赛/);
+ assert.equal(by('reportRound').children.length,3);
+ assert.equal(by('playReport').hidden,true);
+ assert.match(by('playerIndex').lastChild.children[0].lastChild.textContent,/2 \/ 2/);
+ by('closeReport').click();by('exportSeries').click();
+ const out=JSON.parse(await blob.text());
+ assert.equal(out.completed,0);assert.equal(out.matches.length,1);assert.ok(out.matches[0].partial);
+ assert.ok(out.standings.every(s=>s.rated===2&&s.games===0&&s.draws===0));
+ nav.find(b=>b.dataset.view==='algorithmsView').click();
+ const stats=by('algorithmList').children.map(c=>c.children.find(n=>n.className==='card-stats'));
+ assert.equal(stats.filter(s=>s.lastChild.textContent.includes('2/6')).length,2);
+ assert.ok(stats.every(s=>s.children[0].textContent==='0 次完赛'));
+ nav.find(b=>b.dataset.view==='historyView').click();
+ assert.match(by('historyList').children[0].children[2].textContent,/未完赛/);
+ by('exportHistory').click();assert.match(await blob.text(),/未完赛/);
+ by('exportBackup').click();
+ const {Library}=await import('../src/storage.mjs');
+ const db=new Library({getItem(){return this.v;},setItem(k,v){this.v=v;}});
+ db.import(JSON.parse(await blob.text()));
+ assert.deepEqual(db.data.history,[second]);
+});
+
+test('a series keeps completed matches distinct from the last unfinished match',async()=>{
+ const {ids,scheduled,stored}=harness(),by=id=>ids.get(id);
+ await import('../src/app.mjs?round-series');
+ by('allAI').click();by('speed').value='max';by('roundTime').value='30';
+ by('wins').value='3';by('batch').value='3';by('start').click();
+ let now=performance.now();
+ const history=()=>JSON.parse(stored.get('ricochet-lab-v2')).history;
+ for(let i=0;i<6000&&history().length<2;i++)scheduled.shift()(now+=100);
+ by('stop').click();
+ const [current,finished]=history();
+ assert.equal(history().length,2);assert.ok(current.partial);assert.equal(current.rounds.length,1);
+ assert.ok(!finished.partial);assert.ok(finished.replay);assert.notEqual(current.id,finished.id);
+ assert.match(by('seriesProgress').textContent,/1 \/ 3 场/);
+ by('reviewMatch').click();
+ assert.match(by('reportSummary').textContent,/未完赛/);
+ by('reportGame').value='all';by('reportGame').onchange();
+ assert.match(by('reportSummary').textContent,new RegExp('含未完赛.*'+(finished.rounds.length+1)+' 局'));
+ by('closeReport').click();
+});
+
+test('explicit stop in a later benchmark cycle saves just the completed rotation',async()=>{
+ const {ids}=harness(),by=id=>ids.get(id);
+ const {showEvaluation}=await import('../src/lab-view.mjs');
+ const {validEvaluation}=await import('../src/evaluation.mjs');
+ const seats=['guard','bank'].map(key=>({key,name:key,kind:key}));
+ const saved=[];
+ showEvaluation({seats,map:{name:'X',map:null},seed:1,seconds:1,save:r=>saved.push(r)});
+ by('evalMap').value='current';by('evalCycles').value='5';
+ const stop=by('cancelEvaluation');
+ const running=by('runEvaluation').onclick();
+ for(let n=0;n<300&&!stop.textContent.includes('保留');n++)await new Promise(resolve=>setTimeout(resolve,0));
+ assert.match(stop.textContent,/保留 1 轮/);stop.click();await running;
+ assert.equal(saved.length,1);assert.ok(validEvaluation(saved[0]));
+ assert.equal(saved[0].cycles,1);assert.equal(saved[0].total,2);
+ assert.match(by('evalStatus').textContent,/提前结算 1 \/ 5 轮/);
+ const second=by('runEvaluation').onclick();
+ assert.equal(stop.textContent,'停止');stop.click();await second;
+ assert.equal(saved.length,1);by('closeEvaluation').click();
+});

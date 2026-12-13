@@ -144,9 +144,9 @@ export function showReport(matches,onClose){
   individual=performanceRows(rounds);
   if(rounds.length>1)for(const row of individual)row.winRate=100*row.wins/rounds.length;
   const result=round||match;
-  write($('reportSummary'),allGames?match.map+' · '+matches.length+' 场 · '+rounds.length+' 局':
+  write($('reportSummary'),allGames?match.map+' · '+matches.length+' 场'+(matches.some(m=>m.partial)?'（含未完赛）':'')+' · '+rounds.length+' 局':
    match.map+' · '+seconds(result.ticks*DT)+' · '+
-   (result.winner===null?'平局':seatName(match.seats,result.winner)+' 获胜')+(round||individual.length>8?'':' · '+match.score.join(' : ')));
+   (result.partial?'未完赛':result.winner===null?'平局':seatName(match.seats,result.winner)+' 获胜')+(round||individual.length>8?'':' · '+match.score.join(' : ')));
   refreshRows();
  }
  function changeMatch(){
@@ -155,7 +155,7 @@ export function showReport(matches,onClose){
   $('playReport').hidden=allGames||!match.replay;
   $('playReport').onclick=()=>showReplay(match);
   scope.disabled=allGames;
-  scope.replaceChildren(option('-1',allGames?'全部局次':'整场 · '+match.rounds.length+' 局'));
+  scope.replaceChildren(option('-1',allGames?'全部局次':(match.partial?'已结算':'整场')+' · '+match.rounds.length+' 局'));
   if(!allGames)match.rounds.forEach((r,i)=>scope.append(
    option(String(i),'第 '+r.round+' 局 · '+(r.winner===null?'平局':(r.winner+1)+' 号胜'))));
   scope.value='-1';changeRound();
@@ -164,7 +164,7 @@ export function showReport(matches,onClose){
  mode.value='seat';
  mode.onchange=()=>{grouped=mode.value==='algorithm';refreshRows();};
  game.hidden=matches.length===1;
- game.replaceChildren(...matches.map((m,i)=>option(String(i),'第 '+(i+1)+' 场 · 种子 '+m.seed)));
+ game.replaceChildren(...matches.map((m,i)=>option(String(i),'第 '+(i+1)+' 场'+(m.partial?'（未完赛）':'')+' · 种子 '+m.seed)));
  if(matches.length>1)game.append(option('all','汇总全部 '+matches.length+' 场'));
  game.value=String(matches.length-1);metric.value='accuracy';order.value='desc';
  game.onchange=changeMatch;scope.onchange=changeRound;order.onchange=chart;

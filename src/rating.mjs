@@ -67,40 +67,53 @@ export function scoreRounds(rounds,places){
  return totals.map(p=>({...scoreFrom(p,valid),rated:valid}));
 }
 
-// History uses equal weights per distinct setup, not per seat. Mirrored
-// self-play is useful in reports but supplies no cross-algorithm evidence.
+// Each distinct round setup is one sample. A higher match target must not
+// grant extra weight to an identical first round.
+export const RATING_MIN_ROUNDS=6;
+export function sampleLabel(score){
+ return score.samples<RATING_MIN_ROUNDS?'暂定 · '+score.samples+'/'+RATING_MIN_ROUNDS+' 局':
+  score.samples+' 局 · '+score.maps+' 图';
+}
 const cache=new WeakMap();
 export function historyRatings(history){
  if(cache.has(history))return cache.get(history);
  const byKey=new Map();
  for(const h of history){
-  const keys=h.seats.map(identity);
-  if(!h.rounds.length||new Set(keys).size<2)continue;
-  const scores=scoreRounds(h.rounds);
-  if(!scores[0].rated)continue;
-  const map=h.mapKey||h.map;
-  const setup=JSON.stringify([map,h.seed,h.spawnOffset,h.roundTime,h.roundsToWin,keys]);
-  const perMatch=new Map();
+  const keys=h.seats.map(identity),members=new Map();
   keys.forEach((key,i)=>{
-   if(!perMatch.has(key))perMatch.set(key,{points:emptyPoints(),seats:0});
-   const row=perMatch.get(key);
-   addPoints(row.points,scores[i].points);row.seats++;
+   if(!members.has(key))members.set(key,[]);
+   members.get(key).push(i);
   });
-  for(const [key,row] of perMatch){
-   if(!byKey.has(key))byKey.set(key,new Map());
-   const setups=byKey.get(key);
-   if(!setups.has(setup))setups.set(setup,{map,points:emptyPoints(),count:0});
-   const entry=setups.get(setup);
-   addPoints(entry.points,scoreFrom(row.points,row.seats).points);entry.count++;
-  }
+  if(members.size<2)continue;
+  const map=h.mapKey||h.map;
+  const roster=JSON.stringify([map,h.roundTime,keys]);
+  h.rounds.forEach((r,k)=>{
+   const points=roundPoints(r);
+   if(!points)return;
+   const offset=((h.spawnOffset??0)+(r.round||k+1)-1)%keys.length;
+   const setup=JSON.stringify([roster,r.seed??h.seed,offset]);
+   for(const [key,ids] of members){
+    if(!byKey.has(key))byKey.set(key,new Map());
+    const setups=byKey.get(key);
+    if(!setups.has(setup))setups.set(setup,{map,points:emptyPoints(),count:0});
+    const entry=setups.get(setup);
+    for(const i of ids)addPoints(entry.points,points[i]);
+    entry.count+=ids.length;
+   }
+  });
  }
  const result=new Map();
  for(const [key,setups] of byKey){
   const totals=emptyPoints(),maps=new Set();
+  let low=100,high=0;
   for(const entry of setups.values()){
-   addPoints(totals,scoreFrom(entry.points,entry.count).points);maps.add(entry.map);
+   const s=scoreFrom(entry.points,entry.count);
+   addPoints(totals,s.points);maps.add(entry.map);
+   low=Math.min(low,s.index);high=Math.max(high,s.index);
   }
-  result.set(key,{...scoreFrom(totals,setups.size),samples:setups.size,maps:maps.size});
+  const score=scoreFrom(totals,setups.size);
+  const swing=setups.size>1?Math.max(high-score.index,score.index-low)/(setups.size-1):null;
+  result.set(key,{...score,samples:setups.size,maps:maps.size,swing});
  }
  cache.set(history,result);
  return result;

@@ -53,7 +53,15 @@ function validHistory(input){
  const vec=v=>Array.isArray(v)&&v.length===n?v.map(count):Array(n).fill(0);
  const rounds=Array.isArray(input.rounds)?input.rounds.slice(0,15).filter(r=>r&&typeof r==='object').map(r=>({round:count(r.round),seed:Number(r.seed)>>>0,winner:validWinner(r.winner),ticks:count(r.ticks),hp:vec(r.hp),shots:vec(r.shots),hits:vec(r.hits),kills:vec(r.kills),...roundDetails(r,n)})):[];
  const row={id:clean(input.id,100)||uuid(),date:timestamp(input.date),map:clean(input.map,60),mapKey:clean(input.mapKey,120),seed:input.seed===undefined||input.seed===null?null:Number(input.seed)>>>0,spawnOffset:count(input.spawnOffset)%n,roundTime:count(input.roundTime),roundsToWin:count(input.roundsToWin),ticks:count(input.ticks),rounds,winner:validWinner(input.winner),score:vec(input.score),seats:input.seats.map(s=>({key:clean(s?.key,120),name:clean(s?.name,60),...(Number.isSafeInteger(s?.revision)&&s.revision>0?{revision:s.revision}:{})}))};
- if(input.replay&&validReplay({...row,replay:input.replay}))row.replay=structuredClone(input.replay);
+ if(input.partial===true){
+  const score=Array(n).fill(0);
+  for(const r of rounds)if(r.winner!==null)score[r.winner]++;
+  if(row.winner!==null||!rounds.length||rounds.length>=RULES.maxRounds||
+   !rounds.every((r,i)=>r.round===i+1&&r.ticks>0&&r.impacts)||
+   !score.every((v,i)=>v===row.score[i]&&v<row.roundsToWin)||
+   row.ticks!==rounds.reduce((t,r)=>t+r.ticks,0))return null;
+  row.partial=true;
+ }else if(input.replay&&validReplay({...row,replay:input.replay}))row.replay=structuredClone(input.replay);
  return row;
 }
 export function replayFile(match){
@@ -164,11 +172,18 @@ export class Library {
  favorite(kind,id){const row=this.data[kind].find(a=>a.id===id);if(!row)return;this.commit({...this.data,[kind]:this.data[kind].map(a=>a.id===id?{...a,favorite:!a.favorite}:a)});}
  settings(settings){this.commit({...this.data,settings:structuredClone(settings)});}
  recordMatch(input){
-  const row=validHistory({...input,date:Date.now()});if(!row)throw new Error('无效对局记录');if(this.data.history.some(h=>h.id===row.id))return;
-  const algorithms=this.data.algorithms.map(a=>credit(a,row.seats,row.winner));
+  const row=validHistory({...input,date:Date.now()});if(!row)throw new Error('无效对局记录');
+  const previous=this.data.history.find(h=>h.id===row.id);
+  // A checkpoint can only grow. A finished match is immutable and credited once.
+  if(previous){
+   if(!previous.partial||row.rounds.length<=previous.rounds.length)return;
+   if(!sameData(previous.seats,row.seats)||!sameData(previous.rounds,row.rounds.slice(0,previous.rounds.length))||
+    ['seed','mapKey','spawnOffset','roundTime','roundsToWin'].some(k=>previous[k]!==row[k]))throw new Error('对局记录与已保存的小局不一致');
+  }
+  const algorithms=row.partial?this.data.algorithms:this.data.algorithms.map(a=>credit(a,row.seats,row.winner));
   // Keep normal archive entries even when recordings outgrow local storage.
   let budget=1500000;
-  const history=[row,...this.data.history].slice(0,CAP.history).map(h=>{
+  const history=[row,...this.data.history.filter(h=>h.id!==row.id)].slice(0,CAP.history).map(h=>{
    if(!h.replay)return h;
    const size=h.replay.changes.length*78+JSON.stringify(h.replay.map).length;
    if(size<=budget){budget-=size;return h;}

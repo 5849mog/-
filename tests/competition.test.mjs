@@ -75,3 +75,32 @@ test('invalid rules fail early instead of allowing infinite evaluation',()=>{
  assert.throws(()=>new Arena({rules:{roundTime:Infinity}}),/roundTime/);
  assert.throws(()=>new Arena({rules:{maxRounds:0}}),/maxRounds/);
 });
+
+test('checkpoints survive reload and are promoted in place with exactly one version credit',()=>{
+ const storage={getItem(){return this.value;},setItem(_,s){this.value=s;}};
+ let db=new Library(storage);
+ const bot=db.saveAlgorithm({name:'X',source:'function decide(){return {}}'});
+ const seats=[{key:'custom:'+bot.id,revision:1,name:'X'},{key:'guard',name:'G'}];
+ const round=i=>({round:i,seed:i,ticks:70,winner:0,hp:[3,0],shots:[3,0],hits:[3,0],kills:[1,0],
+  distance:[5,0],impacts:[[10,0,1,0],[40,0,1,0],[70,0,1,0]]});
+ const row=n=>({id:'match',map:'X',mapKey:'classic',seats,seed:1,score:[n,0],roundsToWin:3,roundTime:30,
+  ticks:n*70,rounds:Array.from({length:n},(_,k)=>round(k+1)),...(n<3?{winner:null,partial:true}:{winner:0})});
+ db.recordMatch(row(1));
+ const early=db.export();
+ db=new Library(storage);
+ assert.equal(db.export(),early);assert.equal(db.data.algorithms[0].games,0);
+ db.saveAlgorithm({...bot,source:'function decide(){return {fire:false}}'});
+ db.recordMatch(row(2));db.recordMatch(row(1));
+ assert.equal(db.data.history.length,1);assert.equal(db.data.history[0].rounds.length,2);
+ assert.equal(db.data.algorithms[0].versions[0].games,0);
+ const bad=JSON.parse(early);bad.history[0].winner=0;
+ assert.throws(()=>db.import(bad));
+ assert.throws(()=>db.recordMatch({...row(3),seed:2}));
+ db.recordMatch(row(3));db.recordMatch(row(3));db.recordMatch(row(2));
+ db=new Library(storage);
+ assert.equal(db.data.history.length,1);assert.equal(db.data.history[0].rounds.length,3);
+ assert.equal(db.data.history[0].partial,undefined);
+ const active=db.data.algorithms[0];
+ assert.equal(active.games,0);assert.equal(active.versions[0].games,1);
+ assert.equal(active.versions[0].wins,1);
+});

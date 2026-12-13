@@ -137,3 +137,14 @@ test('failed rotation groups are excluded as a whole and cancellation stops rema
  const abort=new AbortController();
  await assert.rejects(evaluate(config,{signal:abort.signal,progress:()=>abort.abort()}),{name:'AbortError'});
 });
+
+test('early evaluation settlement keeps only full cycles and freezes pair counts',async()=>{
+ const checkpoints=[];
+ const full=await evaluate({...config,cycles:3},{onCycle:v=>checkpoints.push(v)});
+ assert.deepEqual(checkpoints.map(r=>[r.cycles,r.total]),[[1,12],[2,24]]);
+ for(const r of [...checkpoints,full]){
+  assert.ok(validEvaluation(r));
+  assert.ok(r.pairs.every(p=>p[2]+p[3]+p[4]===4*r.cycles));
+  assert.ok(r.players.every(p=>p.games===8*r.cycles));
+ }
+});
