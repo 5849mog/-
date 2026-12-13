@@ -102,6 +102,19 @@ test('standard suite rotates every spawn, preserves seeds and persists an indepe
  assert.equal([...schedule(config)].length,12);
  const result=await evaluate(config);
  assert.ok(validEvaluation(result));
+ assert.equal(result.indexVersion,1);
+ assert.ok(Math.abs(result.players.reduce((s,p)=>s+p.index,0)-150)<1e-8);
+ for(const mutate of [
+  r=>r.indexVersion=2,r=>r.players[0].index+=1,r=>r.players[0].points[0]+=.1,
+  r=>r.maps[0].results[0].index-=1,r=>r.maps[0].results[0].games++
+ ]){
+  const bad=structuredClone(result);mutate(bad);assert.equal(validEvaluation(bad),false);
+ }
+ const old=structuredClone(result);
+ delete old.indexVersion;
+ for(const p of old.players){delete p.points;delete p.index;}
+ for(const m of old.maps)for(const s of m.results)delete s.index;
+ assert.ok(validEvaluation(old));
  assert.ok(result.players.every(p=>p.games===16&&p.decisions>0&&p.p95>=0));
  assert.equal(result.pairs.length,3);
  assert.ok(result.pairs.every(p=>p[2]+p[3]+p[4]===8));
@@ -118,6 +131,8 @@ test('failed rotation groups are excluded as a whole and cancellation stops rema
  }});
  assert.equal(result.excluded,12);assert.equal(result.players[1].errors,4);
  assert.equal(result.players[0].games,0);
+ assert.ok(validEvaluation(result));
+ assert.ok(result.players.every(p=>p.index===null&&p.points===null));
  assert.deepEqual(calls.slice(0,3),[[42,0,0],[42,0,1],[42,0,2]]);
  const abort=new AbortController();
  await assert.rejects(evaluate(config,{signal:abort.signal,progress:()=>abort.abort()}),{name:'AbortError'});

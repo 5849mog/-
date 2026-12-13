@@ -1,3 +1,5 @@
+import {identity} from './analysis.mjs';
+import {historyRatings,indexText,scoreRounds,INDEX_VERSION} from './rating.mjs';
 import {showEvaluation,showVersions,showInsights} from './lab-view.mjs';
 import {Recorder} from './replay.mjs';
 import {showReplay} from './replay-view.mjs';
@@ -331,15 +333,21 @@ function openVersions(entry){
  },evaluateRoster);
 }
 function renderAlgorithms(){
+ const ratings=historyRatings(library.data.history);
  const query=$('algorithmSearch').value.trim().toLowerCase(),filter=$('algorithmFilter').value,sort=$('algorithmSort').value;
  const rows=[...Object.entries(botInfo).map(([key,value])=>({...value,key,custom:false,...statForBuiltin(key)})),...library.data.algorithms.map(a=>({...a,key:'custom:'+a.id,custom:true}))].filter(a=>(filter!=='favorite'||a.favorite)&&(filter!=='custom'||a.custom)&&[a.name,a.author,a.tags,a.description].join(' ').toLowerCase().includes(query));
- rows.sort((a,b)=>sort==='winrate'?(b.games?b.wins/b.games:0)-(a.games?a.wins/a.games:0):sort==='games'?b.games-a.games:sort==='name'?a.name.localeCompare(b.name):Number(b.updated||0)-Number(a.updated||0));
+ for(const a of rows)a.rating=ratings.get(identity(a));
+ rows.sort((a,b)=>sort==='index'?(b.rating?.index??-1)-(a.rating?.index??-1):sort==='winrate'?(b.games?b.wins/b.games:0)-(a.games?a.wins/a.games:0):sort==='games'?b.games-a.games:sort==='name'?a.name.localeCompare(b.name):Number(b.updated||0)-Number(a.updated||0));
  const list=$('algorithmList');list.replaceChildren();if(!rows.length)list.append(element('div','library-empty','没有找到算法。复制开发规范，邀请 AI 创建一个新策略。'));
  for(const a of rows){
   const card=element('article','library-card'),top=element('div','card-top');top.append(element('h3','',a.custom?a.name+' · v'+(a.revision??1):a.name));
   if(a.custom){const fav=button(a.favorite?'★':'☆',()=>attempt(()=>{library.favorite('algorithms',a.id);renderAlgorithms();refreshConfig();}),a.favorite?'favorite':'');fav.setAttribute('aria-label','收藏算法 '+a.name);fav.setAttribute('aria-pressed',String(a.favorite));top.append(fav);}
   else top.append(element('span','tag','内置'));
   const stats=element('div','card-stats');stats.append(element('span','',a.games+' 次参赛'),element('span','',a.games?Math.round(a.wins/a.games*100)+'% 胜率':'未参赛'));
+  const score=a.rating,limited=score&&(score.samples<6||score.maps<3);
+  const badge=element('strong','index-badge','综合指数 '+indexText(score?.index)+(limited?' · 暂定':''));
+  badge.title=score?'日常记录 · '+score.samples+' 组配置 · '+score.maps+' 张地图。详见战绩趋势。':'暂无有效日常记录';
+  stats.append(badge);
   const tags=element('p','',[(a.custom?a.author||'自主算法':'参考算法'),a.tags].filter(Boolean).join(' · '));
   const actions=element('div','card-actions');
   if(a.custom){actions.append(button('编辑',()=>openBot(a)),button('复制',()=>openBot({...a,id:null,name:a.name.slice(0,57)+' 副本'})),button('删除',()=>{if(confirm('删除算法「'+a.name+'」？历史比赛记录保留。'))attempt(()=>{library.remove('algorithms',a.id);if(algId===a.id)editAlgorithm();refreshCounts();renderAlgorithms();applyConfig();});}));}
@@ -509,8 +517,11 @@ function renderHistory(append=false){
  }
 }
 $('exportHistory').onclick=()=>{
- const rows=[['日期','地图','种子','席位','算法','胜局','是否冠军','射击','命中','淘汰']];
- for(const h of library.data.history)h.seats.forEach((s,i)=>rows.push([new Date(h.date).toISOString(),h.map,h.seed??'',i+1,s.name,h.score[i],h.winner===null?'平局':h.winner===i?'是':'否',...totals(h,i)]));
+ const rows=[['日期','地图','种子','席位','算法','胜局','是否冠军','射击','命中','淘汰','综合指数','有效局数']];
+ for(const h of library.data.history){
+  const scores=scoreRounds(h.rounds);
+  h.seats.forEach((s,i)=>rows.push([new Date(h.date).toISOString(),h.map,h.seed??'',i+1,s.name,h.score[i],h.winner===null?'平局':h.winner===i?'是':'否',...totals(h,i),scores[i]?.index?.toFixed(3)??'',scores[i]?.rated??0]));
+ }
  download('ricochet-history.csv',csvRows(rows),'text/csv;charset=utf-8');
 };
 $('importReplay').onclick=()=>$('replayFile').click();
@@ -593,7 +604,12 @@ function renderSeries(){
   const row=element('div','series-row'),name=element('strong','',String(s.seat+1).padStart(2,'0')+' · '+s.name);name.title=s.name;row.append(name,element('span','',s.wins+' 胜 · '+s.roundWins+' 局 · '+percent(s.shots?s.hits/s.shots*100:null)+' 命中'));list.append(row);
  });
 }
-$('exportSeries').onclick=()=>{if(series?.completed)download('ricochet-series.json',JSON.stringify({completed:series.completed,total:series.total,standings:series.standings,matches:series.results},null,2));};
+$('exportSeries').onclick=()=>{
+ if(!series?.completed)return;
+ const scores=scoreRounds(series.results.flatMap(m=>m.rounds));
+ const standings=series.standings.map((row,i)=>({...row,...scores[i]}));
+ download('ricochet-series.json',JSON.stringify({completed:series.completed,total:series.total,indexVersion:INDEX_VERSION,standings,matches:series.results},null,2));
+};
 function launchMatch(seed){
  disposeControllers();clearInput();effects=[];matchRecorded=false;outcome='';lastControllers=[];hud.reset();
  activeSeats=series.config.seats;humanId=activeSeats.findIndex(s=>s.kind==='human');

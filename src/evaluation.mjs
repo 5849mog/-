@@ -1,3 +1,4 @@
+import {INDEX_VERSION,addPoints,emptyPoints,scoreFrom,validScores} from './rating.mjs';
 import {Arena,normalizeAction} from './engine.mjs';
 import {BotController,DECISION_TICKS} from './controller.mjs';
 import {decisionFrame} from './decision-frame.mjs';
@@ -57,13 +58,13 @@ async function trial(config,block,offset,signal){
  }finally{signal.removeEventListener('abort',dispose);dispose();}
 }
 function empty(){
- return {games:0,wins:0,draws:0,rank:0,square:0,top:0,behind:0,turns:0,shots:0,hits:0,kills:0,survival:0,errors:0,hist:new Map()};
+ return {games:0,wins:0,draws:0,rank:0,square:0,top:0,behind:0,turns:0,shots:0,hits:0,kills:0,survival:0,errors:0,hist:new Map(),points:emptyPoints()};
 }
 function finishStats(s){
  const {games:n,wins:w}=s,rate=n?w/n:0,z=1.96,den=1+z*z/n;
  const middle=(rate+z*z/(2*n))/den,spread=z*Math.sqrt((rate*(1-rate)+z*z/(4*n))/n)/den;
- const {hist,...totals}=s;
- return {...totals,rank:n?s.rank/n:null,deviation:n?Math.sqrt(Math.max(0,s.square/n-(s.rank/n)**2)):null,
+ const {hist,points,...totals}=s;
+ return {...totals,...scoreFrom(points,n),rank:n?s.rank/n:null,deviation:n?Math.sqrt(Math.max(0,s.square/n-(s.rank/n)**2)):null,
   rate:n?rate*100:null,interval:n?[100*Math.max(0,middle-spread),100*Math.min(1,middle+spread)]:null,
   accuracy:s.shots?100*s.hits/s.shots:null,survival:n?s.survival/n:null,
   ...combineTimes([[...hist].flat()])};
@@ -71,7 +72,7 @@ function finishStats(s){
 export async function evaluate(config,{signal=new AbortController().signal,progress=()=>{},run=trial}={}){
  const {seats,maps,type,cycles,seed,seconds}=config;
  if(seats.length<2||!maps.length||!Number.isInteger(cycles)||cycles<1)throw new Error('至少需要两位 AI 和一张地图');
- const players=seats.map(()=>empty()),byMap=maps.map(()=>seats.map(()=>({games:0,wins:0})));
+ const players=seats.map(()=>empty()),byMap=maps.map(()=>seats.map(()=>({games:0,wins:0,points:emptyPoints()})));
  const pairs=new Map();
  let completed=0,excluded=0;
  const total=trialCount(config);
@@ -97,6 +98,7 @@ export async function evaluate(config,{signal=new AbortController().signal,progr
     if(type==='duel')pairs.get(pairKey)[winner===null?4:2+winner]++;
     rows.forEach((r,i)=>{
      const idx=block.ids[i],s=players[idx],m=byMap[block.map][idx];
+     addPoints(s.points,r.points);addPoints(m.points,r.points);
      s.games++;m.games++;if(i===winner){s.wins++;m.wins++;}
      if(winner===null)s.draws++;
      for(const k of ['rank','behind','turns','shots','hits','kills','survival'])s[k]+=r[k];
@@ -107,9 +109,9 @@ export async function evaluate(config,{signal=new AbortController().signal,progr
   }
   await yieldUI();
  }
- return {id:globalThis.crypto?.randomUUID?.()??(Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)),date:Date.now(),type,cycles,seed,seconds,total,excluded,
+ return {indexVersion:INDEX_VERSION,id:globalThis.crypto?.randomUUID?.()??(Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)),date:Date.now(),type,cycles,seed,seconds,total,excluded,
   players:players.map((s,i)=>({name:seats[i].name,key:seats[i].key,revision:seats[i].revision??0,...finishStats(s)})),
-  maps:maps.map((m,i)=>({name:m.name,results:byMap[i]})),pairs:[...pairs.values()]};
+  maps:maps.map((m,i)=>({name:m.name,results:byMap[i].map(({games,wins,points})=>({games,wins,index:scoreFrom(points,games).index}))})),pairs:[...pairs.values()]};
 }
 export function validEvaluation(x){
  const nonneg=n=>Number.isSafeInteger(n)&&n>=0;
@@ -123,5 +125,5 @@ export function validEvaluation(x){
   ['rate','rank','average','p95','accuracy','survival','deviation'].every(k=>p[k]===null||Number.isFinite(p[k]))&&
   (p.interval===null||Array.isArray(p.interval)&&p.interval.length===2&&p.interval.every(Number.isFinite)))&&
   x.maps.every(m=>m&&label(m.name)&&Array.isArray(m.results)&&m.results.length===n&&m.results.every(r=>r&&nonneg(r.games)&&nonneg(r.wins)))&&
-  x.pairs.every(p=>Array.isArray(p)&&p.length===5&&p.every(nonneg)&&p[0]<p[1]&&p[1]<n);
+  x.pairs.every(p=>Array.isArray(p)&&p.length===5&&p.every(nonneg)&&p[0]<p[1]&&p[1]<n)&&validScores(x);
 }

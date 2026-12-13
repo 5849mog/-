@@ -138,7 +138,7 @@ summary{font-size:13px;color:var(--muted)}
 .card-top button{font-size:19px;padding:0;width:40px;flex:none}
 .library-card .winner{color:var(--accent)}
 .tag{background:var(--tint);font-size:11px;border-radius:6px;padding:3px 8px;white-space:nowrap}
-.card-stats{display:flex;gap:15px}
+.card-stats{display:flex;gap:5px 12px;flex-wrap:wrap}
 .card-actions{margin-top:auto;gap:5px}
 .card-actions button,.editor-actions button,.series-header button{font-size:13px;padding:6px 9px}
 .card-actions .primary,.editor-actions .primary{margin-left:auto}
@@ -327,3 +327,18 @@ textarea{resize:vertical;display:block;min-height:85px}
  .data-scroll th:first-child{max-width:112px}
  .transport{gap:4px;font-size:13px}
 }
+
+/* The score stays compact until a reader asks for its breakdown. */
+.index-badge,.rating-panel strong{color:var(--accent)}
+.rating-panel{border:1px solid var(--line);background:var(--field);border-radius:12px;padding:10px 13px;margin:12px 0}
+.rating-panel summary{color:var(--text);line-height:26px}
+.rating-panel strong{font-size:20px;margin-left:10px;vertical-align:middle}
+.rating-cap,.rating-sample,.rating-row small{color:var(--muted);font-size:12px}
+.rating-sample{float:right}
+.rating-parts{margin-top:12px;display:grid;gap:12px}
+.rating-row{display:grid;grid-template-columns:6em minmax(30px,1fr) 6em;gap:4px 9px;align-items:center;font-size:13px}
+.rating-row span:last-of-type{text-align:right;font-weight:600}
+.rating-track{height:6px;background:var(--line);border-radius:3px}
+.rating-track i{display:block;height:100%;background:var(--accent);border-radius:inherit}
+.rating-row small{grid-column:1/-1}
+@media(max-width:420px){.rating-sample{float:none;display:block;line-height:18px}}

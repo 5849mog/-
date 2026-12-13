@@ -1,3 +1,5 @@
+import {indexText} from './rating.mjs';
+import {ratingPanel} from './rating-view.mjs';
 import {ms,identity} from './analysis.mjs';
 import {showReplay} from './replay-view.mjs';
 import {$,element,button,option,seatName,download} from './ui.mjs';
@@ -8,6 +10,7 @@ import {csvRows} from './algorithm-source.mjs';
 import {performanceRows,algorithmRows,orderedSeats,decimal,percent,seconds,roundCsvRows,seriesCsvRows} from './performance.mjs';
 // Build charts only on demand. Opening a report never starts a second simulation.
 const metrics={
+ index:['综合指数','满分 100，同局平均 50。点击选手后展开综合指数，查看各项得分。',indexText],
  winRate:['胜局率','胜局数 ÷ 参赛席次，平局计入分母。',percent],
  accuracy:['命中率','命中对手次数 ÷ 射击次数。未开火显示 —。',percent],
  hits:['命中次数','只计对手实际扣血的次数。'],
@@ -43,6 +46,13 @@ export function showReport(matches,onClose){
   if(!grouped)seat=i;
   else if(!p.members.includes(seat))seat=p.members[0];
   write($('playerTitle'),name(i));$('playerTitle').style.color=color(i);
+  const indexBox=$('playerIndex'),expanded=indexBox.lastChild?.open;
+  indexBox.replaceChildren();
+  if(p.rated!=null){
+   const panel=ratingPanel(p,'有效 '+p.rated+' / '+rounds.length+' 局',
+    '先按每局评分，再对有效局和同算法席位取平均。有算法异常的局次整体排除。单局分只反映本局表现。');
+   panel.open=!!expanded;indexBox.append(panel);
+  }
   const items=grouped?[
    ['胜局率',percent(p.winRate)],['胜局 / 席次',p.wins+' / '+p.samples],
    ['命中率',percent(p.accuracy)],['命中 / 射击',p.totalHits+' / '+p.totalShots],
@@ -91,7 +101,7 @@ export function showReport(matches,onClose){
  };
  function chart(){
   const key=metric.value,[,hint,format=decimal]=metrics[key],signed=key==='net';
-  const limit=format===percent?100:rows.reduce((m,p)=>Math.max(m,Math.abs(p[key]??0)),1);
+  const limit=format===percent||key==='index'?100:rows.reduce((m,p)=>Math.max(m,Math.abs(p[key]??0)),1);
   bars.replaceChildren();seatBars.length=0;
   for(const i of orderedSeats(rows.map(p=>p[key]),order.value)){
    const p=rows[i];
@@ -101,7 +111,7 @@ export function showReport(matches,onClose){
    row.dataset.seat=String(i);
    row.setAttribute('aria-pressed',String(i===selected));
    row.style.setProperty('--seat',color(i));
-   track.classList.toggle('signed',signed);
+   track.classList.toggle('signed',signed||key==='index');
    fill.style.width=width+'%';fill.style.left=(signed?50-(value<0?width:0):0)+'%';
    track.append(fill);
    const label=element('span','bar-label',name(i));label.title=name(i);
@@ -116,7 +126,7 @@ export function showReport(matches,onClose){
    bars.append(row);
   }
   bars.scrollTop=0;
-  write($('reportHint'),(grouped?'非百分比指标按每席每局取均值。':'点击选手查看个人数据。')+hint);
+  write($('reportHint'),key==='index'?hint:(grouped?'非百分比指标按每席每局取均值。':'点击选手查看个人数据。')+hint);
  }
  function refreshRows(){
   rows=grouped?algorithmRows(match.seats,individual,rounds.length):individual;
@@ -159,7 +169,8 @@ export function showReport(matches,onClose){
  game.value=String(matches.length-1);metric.value='accuracy';order.value='desc';
  game.onchange=changeMatch;scope.onchange=changeRound;order.onchange=chart;
  metric.onchange=()=>{
-  if(order.value!=='seat'&&['rank','average','p95'].includes(metric.value))order.value='asc';
+  if(metric.value==='index')order.value='desc';
+  else if(order.value!=='seat'&&['rank','average','p95'].includes(metric.value))order.value='asc';
   else if(order.value!=='seat'&&order.value==='asc'&&lastLower)order.value='desc';
   lastLower=['rank','average','p95'].includes(metric.value);chart();
  };

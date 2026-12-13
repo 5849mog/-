@@ -1,3 +1,5 @@
+import {historyRatings,indexText,mapSensitivity,INDEX_VERSION} from './rating.mjs';
+import {ratingPanel} from './rating-view.mjs';
 import {$,element,option,button,download} from './ui.mjs';
 import {evaluate,trialCount} from './evaluation.mjs';
 import {PRESETS} from './maps.mjs';
@@ -45,7 +47,9 @@ function drawRadar(parent,values){
 }
 function mapsTable(parent,maps){
  parent.append(element('h3','','分地图表现'));
- table(parent,['地图','胜局','参赛席次','胜局率'],maps.map(m=>[m.name,m.wins,m.games,ratio(m.wins,m.games)]));
+ const rated=maps.some(m=>'index' in m);
+ table(parent,['地图','胜局','参赛席次','胜局率',...(rated?['综合指数']:[])],
+  maps.map(m=>[m.name,m.wins,m.games,ratio(m.wins,m.games),...(rated?[indexText(m.index)]:[])]));
 }
 export function showInsights(bot,history){
  const dialog=$('insights'),picker=$('insightVersion'),body=$('insightBody');
@@ -77,6 +81,12 @@ export function showInsights(bot,history){
    games.push({rate:100*score/size,date:m.date,map:m.map});
   }
   if(!samples){body.append(note('当前版本还没有带逐局数据的比赛档案。'));return;}
+  const score=historyRatings(history).get(key);
+  if(score){
+   const limited=score.samples<6||score.maps<3;
+   body.append(ratingPanel(score,(limited?'暂定 · ':'')+score.maps+' 图 · '+score.samples+' 组',
+    '按本机留存的日常比赛计算。同一配置重复对战先取均值，同版本多席位先合并，纯镜像对局不计。少于 6 组或 3 张图标为暂定。对手不同，建议用标准评测复核。'));
+  }else body.append(note('综合指数暂无有效样本。请用不同算法进行完整对战。'));
   body.append(note(games.length+' 场 · '+samples+' 席次 · 单挑 '+won+' / '+duels+'（'+ratio(won,duels)+'） · 逆转 '+turns+' / '+behind+'（'+ratio(turns,behind)+'）'));
   drawRadar(body,[['胜局',100*wins/samples],['命中',shots?100*hits/shots:null],['存活',detailed?alive/detailed:null],['前25%',detailed?top/detailed:null],['单挑',duels?100*won/duels:null]]);
   const trend=element('div','trend'),recent=games.slice(-24);
@@ -142,11 +152,14 @@ export function showVersions(a,activate,compare){
 function renderEvaluation(r){
  const root=$('evalResult'),duel=r.type==='duel';
  root.replaceChildren(note((duel?'两两单挑':'轮换混战')+' · '+r.maps.length+' 张地图 × '+r.cycles+' 轮 · 种子 '+r.seed+' · 每局 '+r.seconds+' 秒 · 有效 '+(r.total-r.excluded)+' / '+r.total+' 局'));
- const sorted=r.players.slice().sort((a,b)=>(b.rate??-1)-(a.rate??-1)||(a.rank??Infinity)-(b.rank??Infinity));
- table(root,['选手','胜局率','95% 参考区间','胜 / 平 / 负','平均排名','排名标准差','前 25%','逆转率','命中率','平均决策','P95','异常'],
-  sorted.map(p=>[title(p),percent(p.rate),p.interval?p.interval.map(decimal).join('–')+'%':'—',
+ const rated=r.indexVersion===INDEX_VERSION;
+ const sorted=r.players.slice().sort((a,b)=>(b.index??-1)-(a.index??-1)||(b.rate??-1)-(a.rate??-1)||(a.rank??Infinity)-(b.rank??Infinity));
+ table(root,['选手',...(rated?['综合指数']:[]),'胜局率','胜率 95% 参考区间','胜 / 平 / 负','平均排名','排名标准差','前 25%','逆转率','命中率','平均决策','P95','异常'],
+  sorted.map(p=>[title(p),...(rated?[indexText(p.index)]:[]),percent(p.rate),p.interval?p.interval.map(decimal).join('–')+'%':'—',
    p.wins+' / '+p.draws+' / '+(p.games-p.wins-p.draws),decimal(p.rank),decimal(p.deviation),ratio(p.top,p.games),ratio(p.turns,p.behind),percent(p.accuracy),ms(p.average),ms(p.p95),p.errors]));
- root.append(note('按胜局率降序，同率按平均排名。排名标准差越小，表现越稳定。Wilson 区间仅作参考，同图换位结果有关联，样本少时请增加地图和轮次。'));
+ root.append(note((rated?'按综合指数降序，同分先比较胜局率。':'旧报告缺少逐局数据，按胜局率排列。')+
+  '排名标准差越小，名次越稳定。95% 区间仅针对胜局率，同图换位有关联。'));
+ if(rated&&r.excluded)root.append(note('本次有换位组被排除，选手面对的对手或地图可能不同，分数仅供参考。'));
  const picker=element('select');
  picker.setAttribute('aria-label','选择要分析的选手');
  r.players.forEach((p,i)=>picker.append(option(String(i),(i+1)+' · '+title(p))));
@@ -154,6 +167,14 @@ function renderEvaluation(r){
  const detail=element('div');
  picker.onchange=()=>{
   detail.replaceChildren();const i=Number(picker.value),p=r.players[i];
+  if(rated){
+   const span=mapSensitivity(r,i);
+   const coverage=r.maps.filter(m=>m.results[i].games).length;
+   const limited=p.games<6||coverage<3||r.excluded;
+   detail.append(ratingPanel(p,(limited?'暂定 · ':'')+coverage+' 图 · '+p.games+' 局',
+    '按有效换位组内的每局等权平均。少于 6 局、少于 3 图或存在异常组时标为暂定。仅在同一评测中比较。'));
+   if(span)detail.append(note('每次去掉一张地图后，指数为 '+indexText(span[0])+' – '+indexText(span[1])+'。范围越宽，说明分数越受选图影响。'));
+  }
   if(p.games)drawRadar(detail,[['胜局',p.rate],['命中',p.accuracy],['存活',p.survival],['前25%',100*p.top/p.games],['逆转',p.behind?100*p.turns/p.behind:null]]);
   mapsTable(detail,r.maps.map(m=>({name:m.name,...m.results[i]})));
   detail.append(note('逆转 '+p.turns+' / '+p.behind+' · '+p.decisions+' 次决策。无样本显示 —。自定义 AI 耗时包括 Worker 往返。'));

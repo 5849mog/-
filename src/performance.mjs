@@ -1,3 +1,4 @@
+import {scoreRounds,scoreFrom,criteria} from './rating.mjs';
 import {advancedRows,combineTimes,identity} from './analysis.mjs';
 import {DT} from './engine.mjs';
 
@@ -27,24 +28,22 @@ export function performanceRows(rounds){
    failed:rounds.some(r=>r.failedSeats?.includes(i)),assists:0,first:null,alive:0,against:rounds[0].shots.length>64?Object.create(null):rounds[0].shots.map(()=>0)});
   return row;
  });
+ if(!detailed&&!rounds.some(r=>r.impacts&&r.distance))return rows;
+ const scores=scoreRounds(rounds,detailed?advancedRows(rounds,rows):undefined);
+ rows.forEach((p,i)=>Object.assign(p,scores[i]));
  if(!detailed)return rows;
- advancedRows(rounds,rows);
  for(const r of rounds){
-  const lastHit=rows.map(()=>0),lastOwner=[],contributors=[];
+  const lastHit=rows.map(()=>0);
   for(const [tick,from,to,bounces] of r.impacts){
-   lastHit[to]=tick;lastOwner[to]=from;
+   lastHit[to]=tick;
    rows[to].received++;
    if(from===to){rows[to].self++;continue;}
-   rows[from].against[to]=(rows[from].against[to]??0)+1;(contributors[to]??=new Set()).add(from);
+   rows[from].against[to]=(rows[from].against[to]??0)+1;
    if(bounces>0)rows[from].bank++;
    if(rounds.length===1&&rows[from].first===null)rows[from].first=tick*DT;
   }
   rows.forEach((row,i)=>{
    row.alive+=r.hp[i]>0?r.ticks:lastHit[i];
-   // At most one assist per eliminated rival. Self-eliminations award none.
-   if(r.hp[i]===0&&lastOwner[i]!==i){
-    for(const from of contributors[i]||[])if(from!==lastOwner[i])rows[from].assists++;
-   }
   });
  }
  for(const row of rows){
@@ -59,12 +58,12 @@ export const percent=value=>value==null?'—':decimal(value)+'%';
 export const seconds=value=>value==null?'—':(value>0&&value<.05?'<0.1':decimal(value))+' 秒';
 
 export function roundCsvRows(match){
- const header=['地图','本局种子','局次','局时(秒)','席位','选手','本局胜者','剩余HP','射击','命中','命中率','淘汰','反弹命中','承伤','自伤','净伤害','存活(秒)','存活占比','首次命中(秒)','移动距离','助攻','算法异常','排名','前25%','曾落后','逆转获胜','平均决策ms','P95决策ms'];
+ const header=['地图','本局种子','局次','局时(秒)','席位','选手','本局胜者','剩余HP','射击','命中','命中率','淘汰','反弹命中','承伤','自伤','净伤害','存活(秒)','存活占比','首次命中(秒)','移动距离','助攻','算法异常','排名','前25%','曾落后','逆转获胜','平均决策ms','P95决策ms','综合指数',...criteria.map(([name])=>name+'得分')];
  const fixed=v=>v==null?'':Number(v.toFixed(3));
  const rate=v=>v==null?'':percent(v);
  return [header,...match.rounds.flatMap(r=>performanceRows([r]).map((p,i)=>[
   match.map,r.seed,r.round,fixed(r.ticks*DT),i+1,match.seats[i].name,r.winner===null?'平局':r.winner===i?'是':'否',
-  p.hp,p.shots,p.hits,rate(p.accuracy),p.kills,p.bank,p.received,p.self,p.net,fixed(p.alive),rate(p.survival),fixed(p.first),fixed(p.distance),p.assists,p.failed==null?'':p.failed?'是':'否',fixed(p.rank),p.top==null?'':rate(p.top),p.behind??'',p.turns??'',fixed(p.average),fixed(p.p95)
+  p.hp,p.shots,p.hits,rate(p.accuracy),p.kills,p.bank,p.received,p.self,p.net,fixed(p.alive),rate(p.survival),fixed(p.first),fixed(p.distance),p.assists,p.failed==null?'':p.failed?'是':'否',fixed(p.rank),p.top==null?'':rate(p.top),p.behind??'',p.turns??'',fixed(p.average),fixed(p.p95),fixed(p.index),...criteria.map((_,j)=>fixed(p.points?.[j]))
  ]))];
 }
 
@@ -82,6 +81,11 @@ export function algorithmRows(seats,rows,roundCount){
   const shots=sum('shots'),hits=sum('hits'),wins=sum('wins'),samples=members.length*roundCount;
   const group={name,members,samples,wins,winRate:100*wins/samples,totalHits:hits,totalShots:shots,
    accuracy:shots?100*hits/shots:null,hits:hits/samples,kills:sum('kills')/samples};
+  if(rows[0].rated!=null){
+   group.rated=rows[0].rated;
+   const totals=criteria.map((_,j)=>members.reduce((n,i)=>n+(rows[i].points?.[j]??0),0));
+   Object.assign(group,scoreFrom(totals,group.rated?members.length:0));
+  }
   if(rows[0].against){
    for(const k of ['bank','received','self','net','distance','alive','assists'])group[k]=sum(k)/samples;
    group.survival=rows[0].survival==null?null:sum('survival')/members.length;
