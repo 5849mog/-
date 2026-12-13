@@ -3,6 +3,7 @@ import {validVersions,versionOf,updatedVersion,switchVersion,credit} from './ver
 import {validReplay} from './replay.mjs';
 import {validAllocation} from './allocation.mjs';
 import {RULES} from './engine.mjs';
+import {BOT_NAMES} from './bots.mjs';
 import {validateMap} from './maps.mjs';
 export const STORAGE_KEY='ricochet-lab-v2';
 const CAP={algorithms:100,maps:80,history:100};
@@ -53,6 +54,12 @@ function validHistory(input){
  const vec=v=>Array.isArray(v)&&v.length===n?v.map(count):Array(n).fill(0);
  const rounds=Array.isArray(input.rounds)?input.rounds.slice(0,15).filter(r=>r&&typeof r==='object').map(r=>({round:count(r.round),seed:Number(r.seed)>>>0,winner:validWinner(r.winner),ticks:count(r.ticks),hp:vec(r.hp),shots:vec(r.shots),hits:vec(r.hits),kills:vec(r.kills),...roundDetails(r,n)})):[];
  const row={id:clean(input.id,100)||uuid(),date:timestamp(input.date),map:clean(input.map,60),mapKey:clean(input.mapKey,120),seed:input.seed===undefined||input.seed===null?null:Number(input.seed)>>>0,spawnOffset:count(input.spawnOffset)%n,roundTime:count(input.roundTime),roundsToWin:count(input.roundsToWin),ticks:count(input.ticks),rounds,winner:validWinner(input.winner),score:vec(input.score),seats:input.seats.map(s=>({key:clean(s?.key,120),name:clean(s?.name,60),...(Number.isSafeInteger(s?.revision)&&s.revision>0?{revision:s.revision}:{})}))};
+ if(input.evaluationId){
+  if(input.partial||rounds.length!==1||!rounds[0].impacts||!rounds[0].ticks||rounds[0].failedSeats?.length||
+   row.roundsToWin!==1||row.ticks!==rounds[0].ticks||row.winner!==rounds[0].winner||
+   !row.score.every((v,i)=>v===Number(row.winner===i)))return null;
+  row.evaluationId=clean(input.evaluationId,90);
+ }
  if(input.partial===true){
   const score=Array(n).fill(0);
   for(const r of rounds)if(r.winner!==null)score[r.winner]++;
@@ -75,9 +82,21 @@ export function readReplay(raw){
  if(!row?.replay||!sameData(row,raw.match))throw new Error('回放内容缺失或不匹配');
  return row;
 }
+// The score uses the recent archive, but rotating an old report out of the
+// archive should not subtract a finished game from the built-in players.
+function retiredStats(raw){
+ const totals={};
+ for(const key of Object.keys(BOT_NAMES)){
+  const s=raw?.[key];
+  if(s&&Number.isSafeInteger(s.games)&&Number.isSafeInteger(s.wins)&&s.wins>=0&&s.games>=s.wins)
+   totals[key]={games:s.games,wins:s.wins};
+ }
+ return totals;
+}
 function sanitize(raw){
  const extract=(list,fn,cap)=>{const map=new Map();if(Array.isArray(list))for(const v of list.slice(0,cap)){try{const row=fn(v);if(row)map.set(row.id,row);}catch{}}return [...map.values()];};
  return {version:2,algorithms:extract(raw?.algorithms,algorithm,CAP.algorithms),maps:extract(raw?.maps,mapRecord,CAP.maps),history:extract(raw?.history,validHistory,CAP.history),settings:raw?.settings&&typeof raw.settings==='object'?raw.settings:{},
+  ...(raw?.retired?{retired:retiredStats(raw.retired)}:{}),
   ...(Array.isArray(raw?.evaluations)?{evaluations:extract(raw.evaluations,x=>validEvaluation(x)?structuredClone(x):null,12)}:{})};
 }
 // Startup can salvage individual rows. Restoring a backup must never silently drop,
@@ -171,6 +190,16 @@ export class Library {
  }
  favorite(kind,id){const row=this.data[kind].find(a=>a.id===id);if(!row)return;this.commit({...this.data,[kind]:this.data[kind].map(a=>a.id===id?{...a,favorite:!a.favorite}:a)});}
  settings(settings){this.commit({...this.data,settings:structuredClone(settings)});}
+ builtinStats(key){
+  const {games=0,wins=0}=this.data.retired?.[key]??{};
+  const stats={games,wins};
+  for(const h of this.data.history){
+   if(h.partial)continue;
+   for(const s of h.seats)if(s.key===key)stats.games++;
+   if(h.seats[h.winner]?.key===key)stats.wins++;
+  }
+  return stats;
+ }
  recordMatch(input){
   const row=validHistory({...input,date:Date.now()});if(!row)throw new Error('无效对局记录');
   const previous=this.data.history.find(h=>h.id===row.id);
@@ -181,6 +210,17 @@ export class Library {
     ['seed','mapKey','spawnOffset','roundTime','roundsToWin'].some(k=>previous[k]!==row[k]))throw new Error('对局记录与已保存的小局不一致');
   }
   const algorithms=row.partial?this.data.algorithms:this.data.algorithms.map(a=>credit(a,row.seats,row.winner));
+  const next={...this.data,algorithms};
+  const dropped=!previous&&this.data.history.length===CAP.history&&this.data.history.at(-1);
+  if(dropped&&!dropped.partial){
+   const retired=retiredStats(this.data.retired);
+   dropped.seats.forEach(({key},i)=>{
+    if(!Object.hasOwn(BOT_NAMES,key))return;
+    const s=retired[key]??={games:0,wins:0};
+    s.games++;if(i===dropped.winner)s.wins++;
+   });
+   if(Object.keys(retired).length)next.retired=retired;
+  }
   // Keep normal archive entries even when recordings outgrow local storage.
   let budget=1500000;
   const history=[row,...this.data.history.filter(h=>h.id!==row.id)].slice(0,CAP.history).map(h=>{
@@ -189,11 +229,11 @@ export class Library {
    if(size<=budget){budget-=size;return h;}
    const {replay,...summary}=h;return summary;
   });
-  try{this.commit({...this.data,algorithms,history});}
+  try{this.commit({...next,history});}
   catch(e){
    if(!history[0].replay||!e.message.includes('存储失败'))throw e;
    const {replay,...summary}=history[0];history[0]=summary;
-   this.commit({...this.data,algorithms,history});
+   this.commit({...next,history});
   }
   return history[0];
  }
@@ -212,6 +252,7 @@ export class Library {
     next.evaluations=old.concat((next.evaluations||[]).filter(x=>!ids.has(x.id))).sort((a,b)=>b.date-a.date);
     if(next.evaluations.length>12)throw new Error('合并将超出评测报告容量，未更改本机数据');
    }
+   if(this.data.retired)next.retired=this.data.retired;
    next.settings=this.data.settings;
   }else if(mode!=='restore')throw new Error('未知的备份导入方式');
   // One localStorage write. A quota error leaves both the old key and this.data intact.

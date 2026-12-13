@@ -107,7 +107,7 @@ export function showInsights(bot,history){
   const label=note('左旧右新 · 点选一场查看胜局率');
   body.append(element('h3','','最近 '+recent.length+' 场胜局率'),trend,label);
   mapsTable(body,[...maps.values()]);
-  body.append(note('仅统计本机留存的日常比赛。每席每局计一次，单挑排除同算法互打。无样本显示 —，图中留在中心。'));
+  body.append(note('统计本机留存的日常比赛和标准评测对局。每席每局计一次，单挑排除同算法互打。无样本显示 —，图中留在中心。'));
  }
  picker.onchange=draw;$('closeInsight').onclick=()=>dialog.close();
  dialog.onclose=()=>{picker.onchange=null;body.replaceChildren();dialog.onclose=null;};
@@ -193,7 +193,7 @@ function comparisonPanel(report,sorted){
   const totals=element('div','compare-totals');
   totals.append(element('b','','甲　'+indexText(a.index)),element('span','','甲 − 乙'),element('b','','乙　'+indexText(b.index)));
   body.replaceChildren(totals);
-  if(!d.complete)body.append(note('有换位组缺失，两人的对手或样本可能不同。仅展示已有数据，暂停稳定性判断。'));
+  if(!d.complete)body.append(note('赛程不完整，两人的对手或样本可能不同。仅展示已有数据，暂停稳定性判断。'));
   if(d.record)body.append(note('仅看两人直接交手，甲取得 '+d.record[0]+' 胜、'+d.record[1]+' 平、'+d.record[2]+' 负。下方分差取自整个赛程。'));
   const parts=element('div','gap-parts'),limit=Math.max(1,...d.parts.map(Math.abs));
   criteria.forEach(([name],k)=>{
@@ -232,7 +232,7 @@ function comparisonPanel(report,sorted){
 
 function renderEvaluation(r){
  const root=$('evalResult'),duel=r.type==='duel';
- root.replaceChildren(note((duel?'两两单挑':'轮换混战')+' · '+r.maps.length+' 张地图 × '+r.cycles+' 轮 · 种子 '+r.seed+' · 每局 '+r.seconds+' 秒 · 有效 '+(r.total-r.excluded)+' / '+r.total+' 局'));
+ root.replaceChildren(note((duel?'两两单挑':'轮换混战')+(r.planned?' · 提前停止 · 原计划 ':' · ')+r.maps.length+' 张地图 × '+r.cycles+' 轮 · 种子 '+r.seed+' · 每局 '+r.seconds+' 秒 · 有效 '+(r.total-r.excluded)+' / '+(r.planned??r.total)+' 局'));
  const rated=r.indexVersion===INDEX_VERSION;
  const sorted=r.players.slice().sort((a,b)=>(b.index??-1)-(a.index??-1)||(b.rate??-1)-(a.rate??-1)||(a.rank??Infinity)-(b.rank??Infinity));
  table(root,['选手',...(rated?['综合指数']:[]),'胜局率','胜率 95% 参考区间','胜 / 平 / 负','平均排名','排名标准差','前 25%','逆转率','命中率','平均决策','P95','异常'],
@@ -240,7 +240,7 @@ function renderEvaluation(r){
    p.wins+' / '+p.draws+' / '+(p.games-p.wins-p.draws),decimal(p.rank),decimal(p.deviation),ratio(p.top,p.games),ratio(p.turns,p.behind),percent(p.accuracy),ms(p.average),ms(p.p95),p.errors]));
  root.append(note((rated?'按综合指数降序，同分先比较胜局率。':'旧报告缺少逐局数据，按胜局率排列。')+
   '排名标准差越小，名次越稳定。95% 区间仅针对胜局率，同图换位有关联。'));
- if(rated&&r.excluded)root.append(note('本次有换位组被排除，选手面对的对手或地图可能不同，分数仅供参考。'));
+ if(rated&&(r.excluded||r.planned))root.append(note('本次赛程不完整，选手面对的对手或出生点可能不同，分数仅供参考。'));
  if(rated){
   const comparison=comparisonPanel(r,sorted);
   if(comparison)root.append(comparison);
@@ -255,9 +255,9 @@ function renderEvaluation(r){
   if(rated){
    const span=mapSensitivity(r,i);
    const coverage=r.maps.filter(m=>m.results[i].games).length;
-   const limited=p.games<6||coverage<3||r.excluded;
+   const limited=p.games<6||coverage<3||r.excluded||r.planned;
    detail.append(ratingPanel(p,(limited?'暂定 · ':'')+coverage+' 图 · '+p.games+' 局',
-    '按有效换位组内的每局等权平均。少于 6 局、少于 3 图或存在异常组时标为暂定。仅在同一评测中比较。'));
+    '每个有效对局等权平均。少于 6 局、少于 3 图或赛程不完整时标为暂定。仅在同一评测中比较。'));
    if(span)detail.append(note('每次去掉一张地图后，指数为 '+indexText(span[0])+' – '+indexText(span[1])+'。范围越宽，说明分数越受选图影响。'));
   }
   if(p.games)drawRadar(detail,[['胜局',p.rate],['命中',p.accuracy],['存活',p.survival],['前25%',100*p.top/p.games],['逆转',p.behind?100*p.turns/p.behind:null]]);
@@ -276,11 +276,11 @@ function renderEvaluation(r){
  $('saveEvaluation').hidden=false;
  $('saveEvaluation').onclick=()=>download('ricochet-evaluation-'+r.seed+'.json',JSON.stringify(r));
 }
-export function showEvaluation({seats,map,seed,seconds,save,report}){
+export function showEvaluation({seats,map,seed,seconds,save,saveGame,onClose,report}){
  const dialog=$('evaluation'),start=$('runEvaluation'),stop=$('cancelEvaluation'),bar=$('evalProgress'),status=$('evalStatus');
  let controller=null;
  const config=()=>({seats,seed:Number($('evalSeed').value)>>>0,seconds,cycles:Number($('evalCycles').value),
-  type:$('evalType').value,maps:$('evalMap').value==='current'?[map]:PRESETS.map(m=>({name:m.name,map:m.id==='classic'?null:m}))});
+  type:$('evalType').value,maps:$('evalMap').value==='current'?[map]:PRESETS.map(m=>({key:m.id,name:m.name,map:m.id==='classic'?null:m}))});
  function update(){
   const n=trialCount(config());
   $('evalRoster').textContent=seats.map(title).join(' · ');
@@ -305,25 +305,24 @@ export function showEvaluation({seats,map,seed,seconds,save,report}){
   start.hidden=$('evalSetup').hidden=true;bar.hidden=stop.hidden=false;
   bar.value=0;bar.max=trialCount(plan);
   status.textContent='正在评测…';
-  let last=0,checkpoint=null,keep=false;
+  let last=0;
   stop.textContent='停止';
-  stop.onclick=()=>{keep=!!checkpoint;active.abort();};
-  function present(result,message){
-   renderEvaluation(result);status.textContent=result.excluded===result.total?'全部组次异常，没有可比较的数据。':message;
-   try{save(result);}catch{status.textContent='报告未保存，请导出。';}
-  }
+  stop.onclick=()=>active.abort();
   try{
-   const result=await evaluate(plan,{signal:active.signal,onCycle:snapshot=>{
-    checkpoint=snapshot;
-    stop.textContent='停止并保留 '+snapshot.cycles+' 轮';
-   },progress:(n,total)=>{
-    if(performance.now()-last>250||n===total){last=performance.now();bar.value=n;status.textContent='评测进度 '+n+' / '+total;}
+   const result=await evaluate(plan,{signal:active.signal,onGame:saveGame,keepCompleted:true,progress:(n,total,excluded)=>{
+    if(n===1||performance.now()-last>250||n===total){
+     last=performance.now();bar.value=n;
+     status.textContent='已完成 '+(n-excluded)+' / '+total+' 局'+(excluded?' · 异常 '+excluded+' 局':'');
+    }
    }});
-   if(!active.signal.aborted)present(result,'评测完成');
+   if(!dialog.open||controller!==active)return;
+   renderEvaluation(result);
+   status.textContent=result.excluded===result.total?'全部对局异常，没有可比较的数据。':
+    result.planned?'已停止，保留 '+(result.total-result.excluded)+' 局。':'评测完成';
+   try{save(result);}catch{status.textContent='汇总报告未保存，请导出。';}
   }catch(e){
    if(!dialog.open||controller!==active)return;
-   if(keep&&checkpoint)present(checkpoint,'已提前结算 '+checkpoint.cycles+' / '+plan.cycles+' 轮，未完成的轮次不计入。');
-   else status.textContent=active.signal.aborted?'已停止，未计入战绩。':e.message;
+   status.textContent=active.signal.aborted?'已停止，没有已完成的有效对局。':e.message;
   }
   finally{
    if(controller===active){controller=null;stop.onclick=null;start.hidden=$('evalSetup').hidden=false;bar.hidden=stop.hidden=true;}
@@ -333,7 +332,7 @@ export function showEvaluation({seats,map,seed,seconds,save,report}){
  dialog.onclose=()=>{
   controller?.abort();controller=null;
   $('evalMap').onchange=$('evalType').onchange=$('evalCycles').onchange=start.onclick=stop.onclick=$('saveEvaluation').onclick=$('closeEvaluation').onclick=dialog.onclose=null;
-  $('evalResult').replaceChildren();
+  $('evalResult').replaceChildren();onClose?.();
  };
  dialog.showModal();
 }

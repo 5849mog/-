@@ -141,7 +141,7 @@ export function compareRatings(report,i,j){
  const n=report.players.length,duel=report.type==='duel';
  const required=report.cycles*(duel?2*(n-1):n);
  const maps=report.maps.map(m=>({name:m.name,left:m.results[i],right:m.results[j]}));
- const complete=!report.excluded&&required>0&&maps.every(m=>m.left.games===required&&m.right.games===required);
+ const complete=!report.planned&&!report.excluded&&required>0&&maps.every(m=>m.left.games===required&&m.right.games===required);
  const pair=duel&&report.pairs.find(p=>p[0]===Math.min(i,j)&&p[1]===Math.max(i,j));
  const record=pair?[pair[i<j?2:3],pair[4],pair[i<j?3:2]]:null;
  const result={gap,parts,record,maps,complete};

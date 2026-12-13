@@ -50,11 +50,11 @@ async function trial(config,block,offset,signal){
     if(cs.some(c=>c.failed))return {failed:cs.flatMap((c,i)=>c.failed?[block.ids[i]]:[])};
    }
    arena.step(actions);
-   if(performance.now()-start>=9){await yieldUI();start=performance.now();}
+   if(arena.status==='running'&&performance.now()-start>=9){await yieldUI();start=performance.now();}
   }
   const r=roundSummary(arena);
   r.times=cs.map(c=>timing(c.samples));
-  return {rows:performanceRows([r]),winner:r.winner};
+  return {round:r,rows:performanceRows([r]),winner:r.winner};
  }finally{signal.removeEventListener('abort',dispose);dispose();}
 }
 function empty(){
@@ -69,58 +69,66 @@ function finishStats(s){
   accuracy:s.shots?100*s.hits/s.shots:null,survival:n?s.survival/n:null,
   ...combineTimes([[...hist].flat()])};
 }
-export async function evaluate(config,{signal=new AbortController().signal,progress=()=>{},onCycle,run=trial}={}){
+export async function evaluate(config,{signal=new AbortController().signal,progress=()=>{},onCycle,onGame,keepCompleted=false,run=trial}={}){
  const {seats,maps,type,cycles,seed,seconds}=config;
  if(seats.length<2||!maps.length||!Number.isInteger(cycles)||cycles<1)throw new Error('至少需要两位 AI 和一张地图');
  const players=seats.map(()=>empty()),byMap=maps.map(()=>seats.map(()=>({games:0,wins:0,points:emptyPoints()})));
- const pairs=new Map();
+ const pairs=new Map(),id=globalThis.crypto?.randomUUID?.()??(Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));
  let completed=0,excluded=0;
  const total=trialCount(config),perCycle=total/cycles;
- function report(finished){
-  return {indexVersion:INDEX_VERSION,id:globalThis.crypto?.randomUUID?.()??(Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)),date:Date.now(),type,cycles:finished,seed,seconds,total:finished*perCycle,excluded,
+ function report(stopped=false){
+  return {indexVersion:INDEX_VERSION,id,date:Date.now(),type,cycles:stopped?cycles:completed/perCycle,seed,seconds,total:completed,excluded,
+   ...(stopped?{planned:total}:{}),
    players:players.map((s,i)=>({name:seats[i].name,key:seats[i].key,revision:seats[i].revision??0,...finishStats(s)})),
    maps:maps.map((m,i)=>({name:m.name,results:byMap[i].map(({games,wins,points})=>({games,wins,index:scoreFrom(points,games).index}))})),
    pairs:Array.from(pairs.values(),p=>p.slice())};
  }
- for(const block of schedule(config)){
-  const set=[];
-  for(let offset=0;offset<block.ids.length;offset++){
-   signal.throwIfAborted();
-   const result=await run(config,block,offset,signal);
-   signal.throwIfAborted();
-   set.push(result);progress(++completed,total);
-   if(result.failed){
-    for(const idx of result.failed)players[idx].errors++;
-    break;
-   }
-  }
-  if(set.some(r=>r.failed)){
-   excluded+=block.ids.length;completed+=block.ids.length-set.length;
-   progress(completed,total);
-  }else{
+ function settle(block,offset,{round,rows,winner}){
+  const map=maps[block.map];
+  // Persist the finished game before publishing progress or starting another seat rotation.
+  onGame?.({id:id+'-'+(completed+1),evaluationId:id,map:map.name,mapKey:map.key??map.map?.id??'classic',
+   seed:block.seed,spawnOffset:offset,roundTime:seconds,roundsToWin:1,ticks:round.ticks,rounds:[round],winner,
+   score:block.ids.map((_,i)=>Number(i===winner)),seats:block.ids.map(k=>{
+    const {key,name,revision}=seats[k];return {key,name,...(revision?{revision}:{})};
+   })});
+  if(type==='duel'){
    const pairKey=block.ids.join(',');
-   if(type==='duel'&&!pairs.has(pairKey))pairs.set(pairKey,[...block.ids,0,0,0]);
-   for(const {rows,winner} of set){
-    if(type==='duel')pairs.get(pairKey)[winner===null?4:2+winner]++;
-    rows.forEach((r,i)=>{
-     const idx=block.ids[i],s=players[idx],m=byMap[block.map][idx];
-     addPoints(s.points,r.points);addPoints(m.points,r.points);
-     s.games++;m.games++;if(i===winner){s.wins++;m.wins++;}
-     if(winner===null)s.draws++;
-     for(const k of ['rank','behind','turns','shots','hits','kills','survival'])s[k]+=r[k];
-     s.top+=r.top/100;s.square+=r.rank*r.rank;
-     for(const h of r.histograms)if(h)for(let j=0;j<h.length;j+=2)s.hist.set(h[j],(s.hist.get(h[j])||0)+h[j+1]);
-    });
-   }
+   if(!pairs.has(pairKey))pairs.set(pairKey,[...block.ids,0,0,0]);
+   pairs.get(pairKey)[winner===null?4:2+winner]++;
   }
-  // Only publish after all maps and opponent pairs have had their rotation.
-  signal.throwIfAborted();
-  if(completed<total){
-   if(onCycle&&completed%perCycle===0)onCycle(report(completed/perCycle));
-   await yieldUI();
+  rows.forEach((r,i)=>{
+   const idx=block.ids[i],s=players[idx],m=byMap[block.map][idx];
+   addPoints(s.points,r.points);addPoints(m.points,r.points);
+   s.games++;m.games++;if(i===winner){s.wins++;m.wins++;}
+   if(winner===null)s.draws++;
+   for(const k of ['rank','behind','turns','shots','hits','kills','survival'])s[k]+=r[k];
+   s.top+=r.top/100;s.square+=r.rank*r.rank;
+   for(const h of r.histograms??[])if(h)for(let j=0;j<h.length;j+=2)s.hist.set(h[j],(s.hist.get(h[j])||0)+h[j+1]);
+  });
+ }
+ for(const block of schedule(config)){
+  for(let offset=0;offset<block.ids.length;offset++){
+   let result;
+   try{
+    signal.throwIfAborted();
+    result=await run(config,block,offset,signal);
+    signal.throwIfAborted();
+   }catch(error){
+    if(keepCompleted&&signal.aborted&&completed>excluded)return report(true);
+    throw error;
+   }
+   if(result.failed){
+    excluded++;
+    for(const idx of result.failed)players[idx].errors++;
+   }else settle(block,offset,result);
+   progress(++completed,total,excluded);
+   if(completed<total){
+    if(onCycle&&completed%perCycle===0)onCycle(report());
+    await yieldUI();
+   }
   }
  }
- return report(cycles);
+ return report();
 }
 export function validEvaluation(x){
  const nonneg=n=>Number.isSafeInteger(n)&&n>=0;
@@ -129,6 +137,7 @@ export function validEvaluation(x){
   ![x.cycles,x.seed,x.seconds,x.total,x.excluded].every(nonneg)||x.excluded>x.total||
   !Array.isArray(x.players)||x.players.length<2||!Array.isArray(x.maps)||!x.maps.length||!Array.isArray(x.pairs))return false;
  const n=x.players.length;
+ if(x.planned!==undefined&&(!nonneg(x.planned)||x.planned<=x.total||x.planned!==trialCount({...x,seats:x.players})))return false;
  return x.players.every(p=>p&&label(p.name)&&label(p.key)&&
   ['games','wins','shots','hits','kills','draws','top','turns','behind','errors','revision','decisions'].every(k=>nonneg(p[k]))&&
   ['rate','rank','average','p95','accuracy','survival','deviation'].every(k=>p[k]===null||Number.isFinite(p[k]))&&

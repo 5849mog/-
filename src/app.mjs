@@ -305,13 +305,12 @@ function setMap(key){
  mapKey=key;applyConfig();
  if(currentView!=='arenaView'){view('arenaView');toast('已选择地图，新对局生效');}
 }
-function statForBuiltin(key){
- let games=0,wins=0;for(const h of library.data.history){if(h.partial)continue;games+=h.seats.filter(s=>s.key===key).length;if(h.winner!==null&&h.seats[h.winner].key===key)wins++;}return {games,wins};
-}
 function evaluateRoster(lineup){
  if(running)return toast('请在当前比赛结束后启动标准评测');
  const name=mapInfo(mapKey).name;
- showEvaluation({seats:lineup,map:{name,map:selectedMap()},seed:getSeed(),seconds:rules().roundTime,
+ showEvaluation({seats:lineup,map:{name,key:mapKey,map:selectedMap()},seed:getSeed(),seconds:rules().roundTime,
+  saveGame:match=>library.recordMatch(match),
+  onClose:()=>{if(currentView==='algorithmsView')renderAlgorithms();},
   save:r=>{library.saveEvaluation(r);renderEvaluationHistory();}});
 }
 $('openEval').onclick=()=>evaluateRoster([...new Map(roster().filter(s=>s.kind!=='human').map(s=>[s.key,s])).values()]);
@@ -319,7 +318,7 @@ function renderEvaluationHistory(){
  const list=$('evalHistoryList'),reports=library.data.evaluations||[];
  $('evalHistory').hidden=!reports.length;list.replaceChildren();
  for(const r of reports){
-  const label=new Date(r.date).toLocaleString('zh-CN')+' · '+(r.type==='duel'?'单挑':'混战')+' · '+r.players.length+' 方 · '+r.total+' 局';
+  const label=new Date(r.date).toLocaleString('zh-CN')+' · '+(r.type==='duel'?'单挑':'混战')+' · '+r.players.length+' 方 · '+(r.total-r.excluded)+' 局'+(r.planned?' · 提前停止':'');
   list.append(button(label,()=>showEvaluation({report:r}),'link'));
  }
 }
@@ -335,7 +334,7 @@ function openVersions(entry){
 function renderAlgorithms(){
  const ratings=historyRatings(library.data.history);
  const query=$('algorithmSearch').value.trim().toLowerCase(),filter=$('algorithmFilter').value,sort=$('algorithmSort').value;
- const rows=[...Object.entries(botInfo).map(([key,value])=>({...value,key,custom:false,...statForBuiltin(key)})),...library.data.algorithms.map(a=>({...a,key:'custom:'+a.id,custom:true}))].filter(a=>(filter!=='favorite'||a.favorite)&&(filter!=='custom'||a.custom)&&[a.name,a.author,a.tags,a.description].join(' ').toLowerCase().includes(query));
+ const rows=[...Object.entries(botInfo).map(([key,value])=>({...value,key,custom:false,...library.builtinStats(key)})),...library.data.algorithms.map(a=>({...a,key:'custom:'+a.id,custom:true}))].filter(a=>(filter!=='favorite'||a.favorite)&&(filter!=='custom'||a.custom)&&[a.name,a.author,a.tags,a.description].join(' ').toLowerCase().includes(query));
  for(const a of rows)a.rating=ratings.get(identity(a));
  rows.sort((a,b)=>sort==='index'?(b.rating?.index??-1)-(a.rating?.index??-1):sort==='winrate'?(b.games?b.wins/b.games:0)-(a.games?a.wins/a.games:0):sort==='games'?b.games-a.games:sort==='name'?a.name.localeCompare(b.name):Number(b.updated||0)-Number(a.updated||0));
  const list=$('algorithmList');list.replaceChildren();if(!rows.length)list.append(element('div','library-empty','没有找到算法。复制开发规范，邀请 AI 创建一个新策略。'));
@@ -346,7 +345,7 @@ function renderAlgorithms(){
   const stats=element('div','card-stats');stats.append(element('span','',a.games+' 次完赛'),element('span','',a.games?Math.round(a.wins/a.games*100)+'% 整场胜率':'暂无整场胜率'));
   const score=a.rating;
   const badge=element('strong','index-badge','综合指数 '+indexText(score?.index)+(score?' · '+sampleLabel(score):''));
-  badge.title=score?'日常记录 · '+score.samples+' 个去重有效小局 · '+score.maps+' 张地图。详见战绩趋势。':'暂无有效日常记录';
+  badge.title=score?'日常与标准评测 · '+score.samples+' 个去重有效小局 · '+score.maps+' 张地图。详见战绩趋势。':'暂无有效日常记录';
   stats.append(badge);
   const tags=element('p','',[(a.custom?a.author||'自主算法':'参考算法'),a.tags].filter(Boolean).join(' · '));
   const actions=element('div','card-actions');
@@ -504,7 +503,7 @@ function renderHistory(append=false){
  renderedHistory=library.data.history;
  if(!library.data.history.length)list.append(element('div','library-empty','暂无已结算的小局。'));
  for(const h of library.data.history.slice(append?list.children.length:0,historyLimit)){
-  const card=element('article','library-card history-card');card.dataset.match=h.id;card.append(element('h3','',h.map+' · '+h.seats.length+' 方混战'),element('p','',new Date(h.date).toLocaleString('zh-CN')+(h.seed!==null?' · 种子 '+h.seed:'')),element('p',h.partial?'tip':'winner',h.partial?'未完赛 · 仅统计已结束的小局':h.winner===null?'比赛平局':'冠军 · '+seatName(h.seats,h.winner)));
+  const card=element('article','library-card history-card');card.dataset.match=h.id;card.append(element('h3','',h.map+' · '+(h.seats.length===2?'单挑':h.seats.length+' 方混战')+(h.evaluationId?' · 标准评测':'')),element('p','',new Date(h.date).toLocaleString('zh-CN')+(h.seed!==null?' · 种子 '+h.seed:'')),element('p',h.partial?'tip':'winner',h.partial?'未完赛 · 仅统计已结束的小局':h.winner===null?'比赛平局':'冠军 · '+seatName(h.seats,h.winner)));
   const players=element('div','history-players');card.append(players);
   h.seats.forEach((s,i)=>{const row=element('div','history-line');row.append(element('span','',seatName(h.seats,i)),element('span','score-count',String(h.score[i])));row.style.color=seatColor(i);players.append(row);});
   const actions=element('div','card-actions');
@@ -518,10 +517,10 @@ function renderHistory(append=false){
  }
 }
 $('exportHistory').onclick=()=>{
- const rows=[['日期','地图','种子','席位','算法','胜局','是否冠军','射击','命中','淘汰','综合指数','有效局数']];
+ const rows=[['日期','地图','种子','席位','算法','胜局','是否冠军','射击','命中','淘汰','综合指数','有效局数','来源']];
  for(const h of library.data.history){
   const scores=scoreRounds(h.rounds);
-  h.seats.forEach((s,i)=>rows.push([new Date(h.date).toISOString(),h.map,h.seed??'',i+1,s.name,h.score[i],h.partial?'未完赛':h.winner===null?'平局':h.winner===i?'是':'否',...totals(h,i),scores[i]?.index?.toFixed(3)??'',scores[i]?.rated??0]));
+  h.seats.forEach((s,i)=>rows.push([new Date(h.date).toISOString(),h.map,h.seed??'',i+1,s.name,h.score[i],h.partial?'未完赛':h.winner===null?'平局':h.winner===i?'是':'否',...totals(h,i),scores[i]?.index?.toFixed(3)??'',scores[i]?.rated??0,h.evaluationId?'标准评测':'日常对局']));
  }
  download('ricochet-history.csv',csvRows(rows),'text/csv;charset=utf-8');
 };

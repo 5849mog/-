@@ -576,7 +576,17 @@ test('version dialog compares the saved code, restores it and runs a fair A/B wi
  await by('runEvaluation').onclick();
  assert.equal(by('evalStatus').textContent,'评测完成');
  assert.deepEqual(sources,[v2,v1,v2,v1]);
- assert.equal(JSON.parse(stored.get('ricochet-lab-v2')).evaluations[0].total,2);
+ const saved=JSON.parse(stored.get('ricochet-lab-v2'));
+ assert.equal(saved.evaluations[0].total,2);
+ assert.equal(saved.history.length,2);
+ assert.equal(saved.algorithms[0].games,2);
+ assert.equal(saved.algorithms[0].versions[0].games,2);
+ assert.deepEqual(saved.history.map(h=>h.spawnOffset),[1,0]);
+ for(const h of saved.history){
+  assert.equal(h.evaluationId,saved.evaluations[0].id);
+  assert.deepEqual(h.seats.map(s=>s.revision),[2,1]);
+  assert.ok(h.seats.every(s=>!('source' in s)));
+ }
  by('closeEvaluation').click();
  open();by('rollback').click();assert.equal(by('source').value,v1);
  nav.find(b=>b.dataset.view==='historyView').click();
@@ -696,22 +706,49 @@ test('a series keeps completed matches distinct from the last unfinished match',
  by('closeReport').click();
 });
 
-test('explicit stop in a later benchmark cycle saves just the completed rotation',async()=>{
- const {ids}=harness(),by=id=>ids.get(id);
- const {showEvaluation}=await import('../src/lab-view.mjs');
- const {validEvaluation}=await import('../src/evaluation.mjs');
- const seats=['guard','bank'].map(key=>({key,name:key,kind:key}));
- const saved=[];
- showEvaluation({seats,map:{name:'X',map:null},seed:1,seconds:1,save:r=>saved.push(r)});
- by('evalMap').value='current';by('evalCycles').value='5';
- const stop=by('cancelEvaluation');
+test('first standard game counts before the next rotation, even on stop or close',async()=>{
+ const {ids,nav,stored}=harness(),by=id=>ids.get(id);
+ const data=()=>JSON.parse(stored.get('ricochet-lab-v2'));
+ await import('../src/app.mjs?instant-evaluation');
+ by('allAI').click();by('roundTime').value='30';
+ const waitForGame=async n=>{
+  for(let i=0;i<3000&&data().history.length<n;i++)await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(data().history.length,n);
+ };
+ by('openEval').click();by('evalCycles').value='5';
  const running=by('runEvaluation').onclick();
- for(let n=0;n<300&&!stop.textContent.includes('保留');n++)await new Promise(resolve=>setTimeout(resolve,0));
- assert.match(stop.textContent,/保留 1 轮/);stop.click();await running;
- assert.equal(saved.length,1);assert.ok(validEvaluation(saved[0]));
- assert.equal(saved[0].cycles,1);assert.equal(saved[0].total,2);
- assert.match(by('evalStatus').textContent,/提前结算 1 \/ 5 轮/);
- const second=by('runEvaluation').onclick();
- assert.equal(stop.textContent,'停止');stop.click();await second;
- assert.equal(saved.length,1);by('closeEvaluation').click();
+ await waitForGame(1);
+ assert.equal(data().evaluations?.length??0,0);
+ const first=data().history[0];
+ assert.equal(first.rounds.length,1);assert.equal(first.roundsToWin,1);
+ assert.equal(first.spawnOffset,0);assert.equal(first.mapKey,'classic');
+ assert.ok(first.rounds[0].impacts);assert.ok(first.rounds[0].times);
+ by('cancelEvaluation').click();await running;
+ const r=data().evaluations[0];
+ assert.equal(r.total,1);assert.equal(r.planned,40);
+ assert.equal(r.id,first.evaluationId);
+ assert.ok(r.players.every(p=>p.games===1));
+ assert.equal(data().history.length,1);
+ assert.match(by('evalStatus').textContent,/保留 1 局/);
+ by('closeEvaluation').click();
+ nav.find(b=>b.dataset.view==='algorithmsView').click();
+ const stats=by('algorithmList').children.map(c=>c.children.find(n=>n.className==='card-stats'));
+ assert.equal(stats.filter(s=>s.children[0].textContent==='1 次完赛').length,2);
+ assert.equal(stats.filter(s=>s.lastChild.textContent.includes('1/6')).length,2);
+ nav.find(b=>b.dataset.view==='historyView').click();
+ assert.match(by('historyList').children[0].children[0].textContent,/标准评测/);
+ by('evalHistoryList').children[0].click();by('closeEvaluation').click();
+ assert.equal(data().history.length,1);
+ nav.find(b=>b.dataset.view==='arenaView').click();
+ by('openEval').click();const again=by('runEvaluation').onclick();
+ await waitForGame(2);by('closeEvaluation').click();await again;
+ assert.equal(data().history.length,2);assert.notEqual(data().history[0].id,first.id);
+ const {Library}=await import('../src/storage.mjs');
+ const db=new Library({getItem(){return this.v;},setItem(k,v){this.v=v;}});
+ db.import(data());
+ for(const s of first.seats)assert.equal(db.builtinStats(s.key).games,2);
+ assert.deepEqual(db.data.history,data().history);
+ by('openEval').click();const empty=by('runEvaluation').onclick();
+ by('cancelEvaluation').click();await empty;
+ assert.equal(data().history.length,2);by('closeEvaluation').click();
 });

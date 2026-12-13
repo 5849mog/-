@@ -123,22 +123,26 @@ test('standard suite rotates every spawn, preserves seeds and persists an indepe
  const dest=new Library(mem());dest.import(JSON.parse(db.export()));
  assert.equal(dest.export(),db.export());
 });
-test('failed rotation groups are excluded as a whole and cancellation stops remaining trials',async()=>{
- const calls=[];
- const result=await evaluate({...config,type:'melee'}, {run:async(c,g,i)=>{
+test('a failed rotation does not erase completed games and cancellation stops remaining trials',async()=>{
+ const calls=[],games=[];
+ const round={round:1,ticks:2,hp:[3,3,3],distance:[0,0,0],impacts:[],shots:[0,0,0],hits:[0,0,0],kills:[0,0,0],winner:null};
+ const result=await evaluate({...config,type:'melee'}, {onGame:g=>games.push(g),run:async(c,g,i)=>{
   calls.push([g.seed,g.map,i]);
-  return i===2?{failed:[1]}:{};
+  return i===2?{failed:[1]}:{round,rows:performanceRows([round]),winner:null};
  }});
- assert.equal(result.excluded,12);assert.equal(result.players[1].errors,4);
- assert.equal(result.players[0].games,0);
+ assert.equal(result.excluded,4);assert.equal(result.players[1].errors,4);
+ assert.equal(result.players[0].games,8);assert.equal(games.length,8);
  assert.ok(validEvaluation(result));
- assert.ok(result.players.every(p=>p.index===null&&p.points===null));
+ assert.ok(result.players.every(p=>p.index===50&&p.draws===8));
+ const failed=await evaluate(config,{run:async()=>({failed:[0]}),onGame:()=>assert.fail('failed game saved')});
+ assert.equal(failed.excluded,failed.total);assert.ok(validEvaluation(failed));
+ assert.ok(failed.players.every(p=>p.index===null&&p.points===null));
  assert.deepEqual(calls.slice(0,3),[[42,0,0],[42,0,1],[42,0,2]]);
  const abort=new AbortController();
  await assert.rejects(evaluate(config,{signal:abort.signal,progress:()=>abort.abort()}),{name:'AbortError'});
 });
 
-test('early evaluation settlement keeps only full cycles and freezes pair counts',async()=>{
+test('cycle summaries remain independent of later pair counts',async()=>{
  const checkpoints=[];
  const full=await evaluate({...config,cycles:3},{onCycle:v=>checkpoints.push(v)});
  assert.deepEqual(checkpoints.map(r=>[r.cycles,r.total]),[[1,12],[2,24]]);
@@ -147,4 +151,37 @@ test('early evaluation settlement keeps only full cycles and freezes pair counts
   assert.ok(r.pairs.every(p=>p[2]+p[3]+p[4]===4*r.cycles));
   assert.ok(r.players.every(p=>p.games===8*r.cycles));
  }
+});
+
+test('melee without a full rotation saves the completed game, on the correct map, for every seat',async()=>{
+ const db=new Library(mem()),controller=new AbortController();
+ const r=await evaluate({...config,maps:[{key:'custom:maze',name:'test map',map:PRESETS[1]}],type:'melee',cycles:1},{
+  signal:controller.signal,keepCompleted:true,onGame:game=>db.recordMatch(game),
+  progress:n=>{assert.equal(n,1);assert.equal(db.data.history.length,1);controller.abort();}
+ });
+ assert.equal(r.planned,3);assert.equal(r.total,1);assert.ok(validEvaluation(r));
+ const h=db.data.history[0];
+ assert.equal(h.mapKey,'custom:maze');assert.equal(h.evaluationId,r.id);
+ assert.deepEqual(h.seats.map(s=>s.key),seats.map(s=>s.key));
+ const rows=performanceRows(h.rounds);
+ r.players.forEach((p,i)=>{
+  assert.equal(p.games,1);assert.equal(p.index,rows[i].index);
+  assert.equal(db.builtinStats(p.key).games,1);
+ });
+ db.saveEvaluation(r);db.recordMatch(h);
+ assert.equal(db.data.history.length,1);
+ const other=new Library(mem());other.import(JSON.parse(db.export()));
+ assert.deepEqual(other.data,db.data);
+});
+
+test('completed counts survive the rolling history limit and a device transfer',async()=>{
+ const db=new Library(mem());
+ const result=await evaluate({...config,cycles:9},{onGame:g=>db.recordMatch(g)});
+ db.saveEvaluation(result);
+ assert.equal(result.total,108);assert.equal(db.data.history.length,100);
+ const dest=new Library(mem());dest.import(JSON.parse(db.export()));
+ for(const p of result.players){
+  assert.deepEqual(dest.builtinStats(p.key),{games:72,wins:p.wins});
+ }
+ assert.deepEqual(dest.data,db.data);
 });
