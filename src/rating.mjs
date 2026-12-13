@@ -108,12 +108,40 @@ export function historyRatings(history){
 
 // Descriptive sensitivity check, not a confidence interval. Recompute after
 // omitting each map in turn. No interval is inferred from one map alone.
-export function mapSensitivity(report,i){
- const maps=report.maps.map(m=>m.results[i]).filter(m=>m.games&&m.index!=null);
- if(maps.length<2)return null;
+function omitEach(maps){
+ if(maps.length<2)return [];
  const count=sum(maps.map(m=>m.games)),total=sum(maps.map(m=>m.games*m.index));
- const values=maps.map(m=>(total-m.index*m.games)/(count-m.games));
+ return maps.map(m=>(total-m.index*m.games)/(count-m.games));
+}
+export function mapSensitivity(report,i){
+ const values=omitEach(report.maps.map(m=>m.results[i]).filter(m=>m.games&&m.index!=null));
+ if(!values.length)return null;
  return [Math.min(...values),Math.max(...values)];
+}
+
+// Only compare complete schedules for robustness. Paired omissions must
+// remove the same map from both players, even if their weakest maps differ.
+export function compareRatings(report,i,j){
+ const a=report.players[i],b=report.players[j];
+ if(i===j||report.indexVersion!==INDEX_VERSION||!a?.games||!b?.games)return null;
+ const gap=a.index-b.index,parts=a.points.map((v,k)=>v-b.points[k]);
+ const n=report.players.length,duel=report.type==='duel';
+ const required=report.cycles*(duel?2*(n-1):n);
+ const maps=report.maps.map(m=>({name:m.name,left:m.results[i],right:m.results[j]}));
+ const complete=!report.excluded&&required>0&&maps.every(m=>m.left.games===required&&m.right.games===required);
+ const pair=duel&&report.pairs.find(p=>p[0]===Math.min(i,j)&&p[1]===Math.max(i,j));
+ const record=pair?[pair[i<j?2:3],pair[4],pair[i<j?3:2]]:null;
+ const result={gap,parts,record,maps,complete};
+ if(!complete)return result;
+ const outcome=parts[0]+parts[1],process=sum(parts.slice(2));
+ const weights=[50,60,70].map(w=>({weight:w,gap:outcome*w/60+process*(100-w)/40}));
+ const left=omitEach(maps.map(m=>m.left)),right=omitEach(maps.map(m=>m.right));
+ const omitted=left.map((v,k)=>v-right[k]);
+ const spread=key=>{
+  const xs=maps.map(m=>m[key].index);
+  return Math.max(...xs)-Math.min(...xs);
+ };
+ return {...result,weights,omitted,spreads:omitted.length?[spread('left'),spread('right')]:null};
 }
 export function validScores(report){
  const {players,maps,indexVersion}=report;

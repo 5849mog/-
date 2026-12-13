@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {criteria,historyRatings,mapSensitivity,roundPoints,scoreRounds} from '../src/rating.mjs';
+import {compareRatings,criteria,historyRatings,mapSensitivity,roundPoints,scoreRounds} from '../src/rating.mjs';
 import {identity} from '../src/analysis.mjs';
 import {algorithmRows,performanceRows,roundCsvRows} from '../src/performance.mjs';
 
@@ -76,4 +76,48 @@ test('leave-one-map-out range uses actual valid game counts',()=>{
  const report={maps:[[2,30],[4,60],[2,90],[0,null]].map(([games,index])=>({results:[{games,index}]}))};
  assert.deepEqual(mapSensitivity(report,0),[50,70]);
  assert.equal(mapSensitivity({maps:report.maps.slice(0,1)},0),null);
+});
+
+// A leads overall by 2, but trails without map C or with a 50:50 split.
+function comparison(type='duel'){
+ const duel=type==='duel',games=duel?4:3;
+ const points=[[27,9,10,3,2],[18,6,15,7,3],[22.5,7.5,12.5,5,2.5]];
+ const maps=[43,48,62].map((x,i)=>({name:'ABC'[i],results:[x,100-x,50].map(index=>({games,index}))}));
+ const players=points.map(row=>({games:3*games,index:row.reduce((n,v)=>n+v),points:row}));
+ return {type,cycles:1,players,maps,indexVersion:1,excluded:0,pairs:duel?[[0,1,2,3,1]]:[]};
+}
+test('comparison pairs map omissions, recomputes weights and preserves the stored report',()=>{
+ const r=comparison(),copy=structuredClone(r);
+ const d=compareRatings(r,0,1),back=compareRatings(r,1,0);
+ assert.equal(d.gap,2);
+ assert.deepEqual(d.parts,[9,3,-5,-4,-1]);
+ assert.deepEqual(d.omitted,[10,5,-9]);
+ assert.deepEqual(d.spreads,[19,19]);
+ assert.deepEqual(d.record,[2,1,3]);assert.deepEqual(back.record,[3,1,2]);
+ assert.deepEqual(d.weights.map(w=>w.gap),[-2.5,2,6.5]);
+ assert.deepEqual(back.omitted,d.omitted.map(x=>-x));
+ assert.deepEqual(back.weights.map(w=>w.gap),d.weights.map(w=>-w.gap));
+ assert.deepEqual(r,copy);
+});
+test('melee supports the same checks without implying a direct matchup',()=>{
+ const r=comparison('melee'),d=compareRatings(r,0,2);
+ assert.ok(d.complete);assert.equal(d.record,null);
+ assert.deepEqual(d.spreads,[19,0]);
+ assert.deepEqual(d.omitted,[5,2.5,-4.5]);
+ r.maps.length=1;
+ for(const [k,p] of r.players.entries()){p.games=3;p.index=r.maps[0].results[k].index;}
+ const single=compareRatings(r,0,2);
+ assert.equal(single.spreads,null);assert.deepEqual(single.omitted,[]);
+});
+test('no stability verdict for incomplete schedules, missing data, identical picks or old reports',()=>{
+ const r=comparison();
+ assert.equal(compareRatings(r,1,1),null);
+ assert.equal(compareRatings({...r,indexVersion:undefined},0,1),null);
+ assert.equal(compareRatings({...r,excluded:2},0,1).complete,false);
+ r.maps[2].results[0].games=2;
+ const partial=compareRatings(r,0,1);
+ assert.equal(partial.complete,false);assert.equal(partial.weights,undefined);
+ assert.equal(partial.omitted,undefined);
+ r.players[0].games=0;
+ assert.equal(compareRatings(r,0,1),null);
 });

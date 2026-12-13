@@ -582,3 +582,46 @@ test('version dialog compares the saved code, restores it and runs a fair A/B wi
  nav.find(b=>b.dataset.view==='historyView').click();
  by('evalHistoryList').children[0].click();assert.ok(by('evaluation').open);by('closeEvaluation').click();
 });
+
+test('archived benchmarks compare, swap and flag map reversals without changing scores',async()=>{
+ const {ids}=harness(),by=id=>ids.get(id);
+ const {showEvaluation}=await import('../src/lab-view.mjs');
+ const {evaluate}=await import('../src/evaluation.mjs');
+ const {PRESETS}=await import('../src/maps.mjs');
+ const seats=['pursuit','bank','guard'].map(key=>({key,kind:key,name:key}));
+ const maps=PRESETS.map(m=>({name:m.name,map:m.id==='classic'?null:m}));
+ const report=await evaluate({type:'melee',cycles:1,seconds:1,seed:1,seats,maps});
+ const original=structuredClone(report);
+ const getPanel=()=>by('evalResult').children.find(n=>n.className==='rating-panel comparison');
+ const show=()=>showEvaluation({report});
+ show();
+ const [summary,controls,body]=getPanel().children;
+ const [a,swap,b]=controls.children;
+ const before=[a.value,b.value];
+ assert.notEqual(a.value,b.value);
+ swap.click();assert.deepEqual([a.value,b.value],before.slice().reverse());
+ a.value=b.value;a.onchange();assert.deepEqual([a.value,b.value],before);
+ a.value='0';a.onchange();b.value='2';b.onchange();
+ assert.match(summary.textContent,/1 号.*3 号|3 号.*1 号/);
+ assert.equal(body.children.find(x=>x.className==='gap-parts').children.length,5);
+ assert.equal(body.children.find(x=>x.className==='weight-check').children.length,3);
+ assert.deepEqual(report,original);by('closeEvaluation').click();
+ // Use explicit map scores so this regression is independent of bot tuning.
+ [43,48,62,51].forEach((score,k)=>{
+  report.maps[k].results.forEach((v,i)=>v.index=[score,100-score,50][i]);
+ });
+ report.players.forEach((p,i)=>{p.index=[51,49,50][i];p.points=[[27,9,10,3,2],[18,6,15,7,3],[22.5,7.5,12.5,5,2.5]][i];});
+ show();
+ const [,pick,view]=getPanel().children;
+ pick.lastChild.value='1';pick.lastChild.onchange();
+ assert.ok(view.children.some(n=>n.className==='flip-note'&&n.textContent.includes(maps[2].name)));
+ assert.ok(view.children.some(n=>n.textContent.includes('调整结果权重 · 出现反超')));
+ by('closeEvaluation').click();
+ report.excluded=3;show();
+ assert.ok(getPanel().lastChild.children.some(n=>n.textContent.includes('暂停稳定性判断')));
+ by('closeEvaluation').click();
+ delete report.indexVersion;
+ for(const p of report.players){delete p.points;delete p.index;}
+ for(const m of report.maps)for(const v of m.results)delete v.index;
+ show();assert.equal(getPanel(),undefined);by('closeEvaluation').click();
+});

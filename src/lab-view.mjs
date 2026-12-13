@@ -1,4 +1,4 @@
-import {historyRatings,indexText,mapSensitivity,INDEX_VERSION} from './rating.mjs';
+import {compareRatings,criteria,historyRatings,indexText,mapSensitivity,INDEX_VERSION} from './rating.mjs';
 import {ratingPanel} from './rating-view.mjs';
 import {$,element,option,button,download} from './ui.mjs';
 import {evaluate,trialCount} from './evaluation.mjs';
@@ -149,6 +149,85 @@ export function showVersions(a,activate,compare){
  draw();dialog.showModal();
 }
 
+const signOf=x=>Math.abs(x)<1e-9?0:Math.sign(x);
+function gapText(value){
+ if(value==null)return '—';
+ if(!signOf(value))return '0.0';
+ const v=Math.abs(value);
+ return (value>0?'+':'−')+(v<.01?'(<0.01)':v.toFixed(v<.1?2:1));
+}
+function checkLead(gap,alternatives){
+ const base=signOf(gap),signs=alternatives.map(signOf);
+ if(!base)return signs.some(Boolean)?'原本持平，调整后拉开差距':'仍然持平';
+ if(signs.includes(-base))return '出现反超';
+ if(signs.includes(0))return '出现平手';
+ return '领先方不变';
+}
+function comparisonPanel(report,sorted){
+ const panel=element('details','rating-panel comparison'),head=element('summary');
+ const controls=element('div','compare-picks'),body=element('div');
+ const available=sorted.filter(p=>p.games);
+ if(available.length<2)return null;
+ const ids=new Map(report.players.map((p,i)=>[p,i]));
+ const picks=['甲','乙'].map((label,i)=>{
+  const select=element('select');
+  select.setAttribute('aria-label','对比选手'+label);
+  for(const p of available)select.append(option(String(ids.get(p)),label+' '+(ids.get(p)+1)+' · '+title(p)));
+  select.value=String(ids.get(available[i]));
+  return select;
+ });
+ const swap=button('⇄',()=>{[picks[0].value,picks[1].value]=[picks[1].value,picks[0].value];draw();});
+ swap.setAttribute('aria-label','交换甲乙');swap.title='交换甲乙';
+ controls.append(picks[0],swap,picks[1]);panel.append(head,controls,body);
+ let previous;
+ function draw(){
+  previous=picks.map(s=>s.value);
+  const [i,j]=previous.map(Number),d=compareRatings(report,i,j);
+  const a=report.players[i],b=report.players[j];
+  const [first,second]=d.gap<0?[j+1,i+1]:[i+1,j+1];
+  const margin=Math.abs(d.gap)<.01?'不到 0.01':gapText(Math.abs(d.gap)).slice(1);
+  head.textContent='双人对比 · '+(signOf(d.gap)?first+' 号领先 '+second+' 号 '+margin+' 分':
+   (i+1)+' 号与 '+(j+1)+' 号持平')+(d.complete?'':' · 赛程不完整');
+  const totals=element('div','compare-totals');
+  totals.append(element('b','','甲　'+indexText(a.index)),element('span','','甲 − 乙'),element('b','','乙　'+indexText(b.index)));
+  body.replaceChildren(totals);
+  if(!d.complete)body.append(note('有换位组缺失，两人的对手或样本可能不同。仅展示已有数据，暂停稳定性判断。'));
+  if(d.record)body.append(note('仅看两人直接交手，甲取得 '+d.record[0]+' 胜、'+d.record[1]+' 平、'+d.record[2]+' 负。下方分差取自整个赛程。'));
+  const parts=element('div','gap-parts'),limit=Math.max(1,...d.parts.map(Math.abs));
+  criteria.forEach(([name],k)=>{
+   const v=d.parts[k],row=element('div','gap-row'),track=element('span','gap-track'),fill=element('i');
+   fill.style.width=50*Math.abs(v)/limit+'%';
+   fill.className=v<0?'toward-b':'toward-a';track.append(fill);
+   row.append(element('span','',name),track,element('b','',gapText(v)));parts.append(row);
+  });
+  body.append(parts,note('正值表示甲领先，负值表示乙领先。五项分差按同一比例绘制，合计为总分差。'));
+  if(d.maps.length>1){
+   if(d.complete){
+    body.append(element('h3','','逐张去掉地图 · '+checkLead(d.gap,d.omitted)));
+    const flips=d.maps.filter((m,k)=>signOf(d.gap)*signOf(d.omitted[k])<0);
+    if(flips.length)body.append(element('p','flip-note','单独去掉'+flips.map(m=>'「'+m.name+'」').join('或')+'，'+(d.gap>0?'乙':'甲')+'会反超。'));
+    body.append(note('跨图最高分与最低分相差 '+indexText(d.spreads[0])+' 分（甲）和 '+indexText(d.spreads[1])+' 分（乙）。差值越小，本次评测中跨图表现越稳定。'));
+   }
+   table(body,['地图','甲','乙',...(d.complete?['去掉该图后甲 − 乙']:[])],
+    d.maps.map((m,k)=>[m.name,indexText(m.left.index),indexText(m.right.index),...(d.complete?[gapText(d.omitted[k])]:[])]));
+  }else body.append(note('只有一张地图，无法判断跨图稳定性。'));
+  if(!d.complete)return;
+  body.append(element('h3','','调整结果权重 · '+checkLead(d.gap,d.weights.map(w=>w.gap))));
+  const weights=element('div','weight-check');
+  for(const w of d.weights){
+   const cell=element('div',w.weight===60?'standard':'');
+   cell.append(element('span','',w.weight+'%'+(w.weight===60?' · 原值':'')),element('b','',gapText(w.gap)));
+   weights.append(cell);
+  }
+  body.append(weights,note('名次与胜局合计占比从 50% 调到 70%，其余三项按原比例分配余分。只复算本次分差，不改动正式排名。结果仅反映本次赛程。'));
+ }
+ picks.forEach((s,k)=>s.onchange=()=>{
+  if(s.value===picks[1-k].value)picks[1-k].value=previous[k];
+  draw();
+ });
+ draw();return panel;
+}
+
 function renderEvaluation(r){
  const root=$('evalResult'),duel=r.type==='duel';
  root.replaceChildren(note((duel?'两两单挑':'轮换混战')+' · '+r.maps.length+' 张地图 × '+r.cycles+' 轮 · 种子 '+r.seed+' · 每局 '+r.seconds+' 秒 · 有效 '+(r.total-r.excluded)+' / '+r.total+' 局'));
@@ -160,6 +239,10 @@ function renderEvaluation(r){
  root.append(note((rated?'按综合指数降序，同分先比较胜局率。':'旧报告缺少逐局数据，按胜局率排列。')+
   '排名标准差越小，名次越稳定。95% 区间仅针对胜局率，同图换位有关联。'));
  if(rated&&r.excluded)root.append(note('本次有换位组被排除，选手面对的对手或地图可能不同，分数仅供参考。'));
+ if(rated){
+  const comparison=comparisonPanel(r,sorted);
+  if(comparison)root.append(comparison);
+ }
  const picker=element('select');
  picker.setAttribute('aria-label','选择要分析的选手');
  r.players.forEach((p,i)=>picker.append(option(String(i),(i+1)+' · '+title(p))));
