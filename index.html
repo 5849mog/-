@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0c1016"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.15.0"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0c1016"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.16.0"></head>
 <body>
 <header class="top">
   <div class="brand"><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="currentColor" rx="10"/><path d="m7 26 8-16 10 0-4 8h-8l9 8" fill="none" stroke="#0c1719" stroke-width="3.8" stroke-linejoin="round"/><circle cx="27" cy="26" r="2.5" fill="#0c1719"/></svg>Ricochet Lab</div>
@@ -272,6 +272,11 @@
    <div><label for="evalRecord">保留回放</label><select id="evalRecord"><option value="off">关闭 · 只留战报</option><option value="on">录制 · 优先保留近期</option></select></div>
    <div><label for="evalSeconds">单局限时</label><select id="evalSeconds"><option value="30">30 秒</option><option value="60">60 秒</option><option value="95">95 秒</option><option value="150">150 秒</option></select></div>
   </div>
+  <div class="evaluation-concurrency">
+   <label for="evalParallel">同时运行</label>
+   <select id="evalParallel"><option value="0">自动</option><option value="1">1 局 · 串行</option><option value="2">最多 2 局</option><option value="4">最多 4 局</option><option value="6">最多 6 局</option><option value="8">最多 8 局</option></select>
+   <span class="tip" id="evalParallelHint"></span>
+  </div>
   <p class="tip" id="evalRoster"></p>
   <p class="tip">每完成一局就自动保存，计入完赛次数、胜率和综合指数。停止或关闭也保留已完成的对局。各方轮换出生点，异常局不计。请只运行可信代码。</p>
  </section>
@@ -284,7 +289,7 @@
  <div class="panel-title"><h2 id="insightTitle">战绩趋势</h2><button id="closeInsight">关闭</button></div>
  <select id="insightVersion" aria-label="统计版本"></select><div id="insightBody"></div>
 </dialog>
-<footer>Ricochet Lab　·　v0.15.0　·　数据保存在本机浏览器</footer>
+<footer>Ricochet Lab　·　v0.16.0　·　数据保存在本机浏览器</footer>
 <dialog class="panel studio" id="startupError" aria-labelledby="startupTitle">
   <h2 id="startupTitle">未能启动竞技场</h2>
   <p class="tip" id="startupHelp"></p>
@@ -294,44 +299,47 @@
 <script type="importmap">
 {
   "imports": {
-    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.15.0",
-    "./src/allocation.mjs": "./src/allocation.mjs?v=0.15.0",
-    "./src/analysis.mjs": "./src/analysis.mjs?v=0.15.0",
-    "./src/app.mjs": "./src/app.mjs?v=0.15.0",
-    "./src/archive.mjs": "./src/archive.mjs?v=0.15.0",
-    "./src/bots.mjs": "./src/bots.mjs?v=0.15.0",
-    "./src/code-editor.mjs": "./src/code-editor.mjs?v=0.15.0",
-    "./src/controller.mjs": "./src/controller.mjs?v=0.15.0",
-    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.15.0",
-    "./src/engine.mjs": "./src/engine.mjs?v=0.15.0",
-    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.15.0",
-    "./src/hud.mjs": "./src/hud.mjs?v=0.15.0",
-    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.15.0",
-    "./src/leaderboard.mjs": "./src/leaderboard.mjs?v=0.15.0",
-    "./src/lineups.mjs": "./src/lineups.mjs?v=0.15.0",
-    "./src/map-tools.mjs": "./src/map-tools.mjs?v=0.15.0",
-    "./src/maps.mjs": "./src/maps.mjs?v=0.15.0",
-    "./src/navigation.mjs": "./src/navigation.mjs?v=0.15.0",
-    "./src/performance.mjs": "./src/performance.mjs?v=0.15.0",
-    "./src/prompt.mjs": "./src/prompt.mjs?v=0.15.0",
-    "./src/rating-view.mjs": "./src/rating-view.mjs?v=0.15.0",
-    "./src/rating.mjs": "./src/rating.mjs?v=0.15.0",
-    "./src/render.mjs": "./src/render.mjs?v=0.15.0",
-    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.15.0",
-    "./src/replay.mjs": "./src/replay.mjs?v=0.15.0",
-    "./src/report.mjs": "./src/report.mjs?v=0.15.0",
-    "./src/series.mjs": "./src/series.mjs?v=0.15.0",
-    "./src/simulate.mjs": "./src/simulate.mjs?v=0.15.0",
-    "./src/spawns.mjs": "./src/spawns.mjs?v=0.15.0",
-    "./src/storage.mjs": "./src/storage.mjs?v=0.15.0",
-    "./src/timeline.mjs": "./src/timeline.mjs?v=0.15.0",
-    "./src/ui.mjs": "./src/ui.mjs?v=0.15.0",
-    "./src/versions.mjs": "./src/versions.mjs?v=0.15.0"
+    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.16.0",
+    "./src/allocation.mjs": "./src/allocation.mjs?v=0.16.0",
+    "./src/analysis.mjs": "./src/analysis.mjs?v=0.16.0",
+    "./src/app.mjs": "./src/app.mjs?v=0.16.0",
+    "./src/archive.mjs": "./src/archive.mjs?v=0.16.0",
+    "./src/bots.mjs": "./src/bots.mjs?v=0.16.0",
+    "./src/code-editor.mjs": "./src/code-editor.mjs?v=0.16.0",
+    "./src/controller.mjs": "./src/controller.mjs?v=0.16.0",
+    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.16.0",
+    "./src/engine.mjs": "./src/engine.mjs?v=0.16.0",
+    "./src/evaluation-pool.mjs": "./src/evaluation-pool.mjs?v=0.16.0",
+    "./src/evaluation-trial.mjs": "./src/evaluation-trial.mjs?v=0.16.0",
+    "./src/evaluation-worker.mjs": "./src/evaluation-worker.mjs?v=0.16.0",
+    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.16.0",
+    "./src/hud.mjs": "./src/hud.mjs?v=0.16.0",
+    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.16.0",
+    "./src/leaderboard.mjs": "./src/leaderboard.mjs?v=0.16.0",
+    "./src/lineups.mjs": "./src/lineups.mjs?v=0.16.0",
+    "./src/map-tools.mjs": "./src/map-tools.mjs?v=0.16.0",
+    "./src/maps.mjs": "./src/maps.mjs?v=0.16.0",
+    "./src/navigation.mjs": "./src/navigation.mjs?v=0.16.0",
+    "./src/performance.mjs": "./src/performance.mjs?v=0.16.0",
+    "./src/prompt.mjs": "./src/prompt.mjs?v=0.16.0",
+    "./src/rating-view.mjs": "./src/rating-view.mjs?v=0.16.0",
+    "./src/rating.mjs": "./src/rating.mjs?v=0.16.0",
+    "./src/render.mjs": "./src/render.mjs?v=0.16.0",
+    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.16.0",
+    "./src/replay.mjs": "./src/replay.mjs?v=0.16.0",
+    "./src/report.mjs": "./src/report.mjs?v=0.16.0",
+    "./src/series.mjs": "./src/series.mjs?v=0.16.0",
+    "./src/simulate.mjs": "./src/simulate.mjs?v=0.16.0",
+    "./src/spawns.mjs": "./src/spawns.mjs?v=0.16.0",
+    "./src/storage.mjs": "./src/storage.mjs?v=0.16.0",
+    "./src/timeline.mjs": "./src/timeline.mjs?v=0.16.0",
+    "./src/ui.mjs": "./src/ui.mjs?v=0.16.0",
+    "./src/versions.mjs": "./src/versions.mjs?v=0.16.0"
   }
 }
 </script>
 <script type="module">
-  import('./src/app.mjs?v=0.15.0').catch(error=>{
+  import('./src/app.mjs?v=0.16.0').catch(error=>{
     const get=id=>document.getElementById(id);
     get('startupHelp').textContent=location.protocol==='file:'
       ?'请通过网站地址打开，或在项目目录运行 npm run serve 后访问 http://localhost:8080。'

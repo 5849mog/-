@@ -1,12 +1,8 @@
 import {INDEX_VERSION,addPoints,emptyPoints,scoreFrom,validScores} from './rating.mjs';
-import {Arena,normalizeAction} from './engine.mjs';
-import {BotController,DECISION_TICKS} from './controller.mjs';
-import {decisionFrame} from './decision-frame.mjs';
-import {bots} from './bots.mjs';
-import {Recorder} from './replay.mjs';
-import {roundSummary} from './series.mjs';
 import {performanceRows} from './performance.mjs';
-import {timing,combineTimes} from './analysis.mjs';
+import {combineTimes} from './analysis.mjs';
+import {trial} from './evaluation-trial.mjs';
+import {runSchedule} from './evaluation-pool.mjs';
 
 export function trialCount({seats,maps,cycles,type}){
  const n=seats.length;
@@ -21,45 +17,6 @@ export function* schedule({seats,maps,cycles,type,seed}){
   }else yield {...base,ids};
  }
 }
-const yieldUI=()=>new Promise(resolve=>setTimeout(resolve,0));
-async function trial(config,block,offset,signal){
- const seats=block.ids.map(i=>config.seats[i]);
- const arena=new Arena({seed:block.seed,map:config.maps[block.map].map,spawnOffset:offset,
-  playerCount:seats.length,rules:{roundTime:config.seconds,roundsToWin:1,maxRounds:1}});
- const recorder=config.recordReplay?new Recorder(arena):null;
- const cs=seats.map(s=>new BotController(s.kind,s.source));
- const dispose=()=>cs.forEach(c=>c.dispose());
- signal.addEventListener('abort',dispose,{once:true});
- try{
-  await Promise.all(cs.map(c=>c.whenReady));
-  let start=performance.now(),actions;
-  while(arena.status==='running'){
-   signal.throwIfAborted();
-   if(arena.roundTick%DECISION_TICKS===0){
-    const frame=decisionFrame(arena),pending=[];
-    actions=[];
-    for(let i=0;i<cs.length;i++){
-     if(!arena.tanks[i].hp)continue;
-     const value=cs[i].requestDecision(frame(i,bots[seats[i].kind]));
-     if(value?.then)pending.push(value.then(action=>{actions[i]=action;}));
-     else actions[i]=value;
-     if(performance.now()-start>=9){await yieldUI();signal.throwIfAborted();start=performance.now();}
-    }
-    if(pending.length)await Promise.all(pending);
-    signal.throwIfAborted();
-    // Match the action normalization at the live DecisionGate boundary.
-    actions=actions.map(normalizeAction);
-    if(cs.some(c=>c.failed))return {failed:cs.flatMap((c,i)=>c.failed?[block.ids[i]]:[])};
-    recorder?.capture(arena,actions);
-   }
-   arena.step(actions);
-   if(arena.status==='running'&&performance.now()-start>=9){await yieldUI();start=performance.now();}
-  }
-  const r=roundSummary(arena);
-  r.times=cs.map(c=>timing(c.samples));
-  return {round:r,rows:performanceRows([r]),winner:r.winner,replay:recorder?.data};
- }finally{signal.removeEventListener('abort',dispose);dispose();}
-}
 function empty(){
  return {games:0,wins:0,draws:0,rank:0,square:0,top:0,behind:0,turns:0,shots:0,hits:0,kills:0,survival:0,errors:0,hist:new Map(),points:emptyPoints()};
 }
@@ -72,7 +29,7 @@ function finishStats(s){
   accuracy:s.shots?100*s.hits/s.shots:null,survival:n?s.survival/n:null,
   ...combineTimes([[...hist].flat()])};
 }
-export async function evaluate(config,{signal=new AbortController().signal,progress=()=>{},onCycle,onGame,beforeGame,keepCompleted=false,run=trial}={}){
+export async function evaluate(config,{signal=new AbortController().signal,progress=()=>{},onCycle,onGame,beforeGame,isPaused,keepCompleted=false,onParallelism,workerFactory,run=trial}={}){
  const {seats,maps,type,cycles,seed,seconds}=config;
  if(seats.length<2||!maps.length||!Number.isInteger(cycles)||cycles<1)throw new Error('至少需要两位 AI 和一张地图');
  const players=seats.map(()=>empty()),byMap=maps.map(()=>seats.map(()=>({games:0,wins:0,points:emptyPoints()})));
@@ -84,12 +41,12 @@ export async function evaluate(config,{signal=new AbortController().signal,progr
    ...(stopped?{planned:total}:{}),
    players:players.map((s,i)=>({name:seats[i].name,key:seats[i].key,revision:seats[i].revision??0,...finishStats(s)})),
    maps:maps.map((m,i)=>({name:m.name,results:byMap[i].map(({games,wins,points})=>({games,wins,index:scoreFrom(points,games).index}))})),
-   pairs:Array.from(pairs.values(),p=>p.slice())};
+   pairs:Array.from(pairs.values(),p=>p.slice()).sort((a,b)=>a[0]-b[0]||a[1]-b[1])};
  }
- function settle(block,offset,{round,rows,winner,replay}){
+ function settle(block,offset,{round,rows=performanceRows([round]),winner,replay},number){
   const map=maps[block.map];
   // Persist the finished game before publishing progress or starting another seat rotation.
-  onGame?.({id:id+'-'+(completed+1),evaluationId:id,map:map.name,mapKey:map.key??map.map?.id??'classic',
+  onGame?.({id:id+'-'+number,evaluationId:id,map:map.name,mapKey:map.key??map.map?.id??'classic',
    ...(replay?{replay}:{}),seed:block.seed,spawnOffset:offset,roundTime:seconds,roundsToWin:1,ticks:round.ticks,rounds:[round],winner,
    score:block.ids.map((_,i)=>Number(i===winner)),seats:block.ids.map(k=>{
     const {key,name,revision}=seats[k];return {key,name,...(revision?{revision}:{})};
@@ -109,31 +66,22 @@ export async function evaluate(config,{signal=new AbortController().signal,progr
    for(const h of r.histograms??[])if(h)for(let j=0;j<h.length;j+=2)s.hist.set(h[j],(s.hist.get(h[j])||0)+h[j+1]);
   });
  }
- for(const block of schedule(config)){
-  for(let offset=0;offset<block.ids.length;offset++){
-   let result;
-   try{
-    signal.throwIfAborted();
-    if(beforeGame){
-     await beforeGame({map:block.map,seed:block.seed,offset,ids:block.ids});
-     signal.throwIfAborted();
-    }
-    result=await run(config,block,offset,signal);
-    signal.throwIfAborted();
-   }catch(error){
-    if(keepCompleted&&signal.aborted&&completed>excluded)return report(true);
-    throw error;
+ try{
+  await runSchedule(config,schedule(config),{
+   signal,total,run,workerFactory,onParallelism,beforeGame,isPaused,
+   cycleSize:onCycle?perCycle:total,
+   publish(block,offset,number,result){
+    if(result.failed){
+     excluded++;
+     for(const idx of result.failed)players[idx].errors++;
+    }else settle(block,offset,result,number);
+    progress(++completed,total,excluded);
+    if(onCycle&&completed<total&&completed%perCycle===0)onCycle(report());
    }
-   if(result.failed){
-    excluded++;
-    for(const idx of result.failed)players[idx].errors++;
-   }else settle(block,offset,result);
-   progress(++completed,total,excluded);
-   if(completed<total){
-    if(onCycle&&completed%perCycle===0)onCycle(report());
-    await yieldUI();
-   }
-  }
+  });
+ }catch(error){
+  if(keepCompleted&&signal.aborted&&completed>excluded)return report(true);
+  throw error;
  }
  return report();
 }
@@ -144,6 +92,8 @@ export function validEvaluation(x){
   ![x.cycles,x.seed,x.seconds,x.total,x.excluded].every(nonneg)||x.excluded>x.total||
   !Array.isArray(x.players)||x.players.length<2||!Array.isArray(x.maps)||!x.maps.length||!Array.isArray(x.pairs))return false;
  const n=x.players.length;
+ if(('concurrency' in x||'elapsedMs' in x)&&(!nonneg(x.concurrency)||x.concurrency<1||x.concurrency>8||
+  !nonneg(x.elapsedMs)||x.elapsedMs<1))return false;
  if(x.planned!==undefined&&(!nonneg(x.planned)||x.planned<=x.total||x.planned!==trialCount({...x,seats:x.players})))return false;
  return x.players.every(p=>p&&label(p.name)&&label(p.key)&&
   ['games','wins','shots','hits','kills','draws','top','turns','behind','errors','revision','decisions'].every(k=>nonneg(p[k]))&&

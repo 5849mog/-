@@ -11,12 +11,18 @@ const sq=x=>x*x;
 function pointRectSq(x,y,w){return sq(x-clamp(x,w.x,w.x+w.w))+sq(y-clamp(y,w.y,w.y+w.h));}
 function pointSegmentSq(x,y,a,b){const dx=b.x-a.x,dy=b.y-a.y,n=dx*dx+dy*dy,t=n?clamp(((x-a.x)*dx+(y-a.y)*dy)/n,0,1):0;return sq(x-(a.x+dx*t))+sq(y-(a.y+dy*t));}
 function intersectsRect(a,b,w){
+ // Clip each axis explicitly. This is the inner loop of the grid search.
  let lo=0,hi=1;
- for(const [p,d,min,max] of [[a.x,b.x-a.x,w.x,w.x+w.w],[a.y,b.y-a.y,w.y,w.y+w.h]]){
-  if(Math.abs(d)<EPS){if(p<min||p>max)return false;continue;}
-  let t0=(min-p)/d,t1=(max-p)/d;if(t0>t1)[t0,t1]=[t1,t0];lo=Math.max(lo,t0);hi=Math.min(hi,t1);if(lo>hi)return false;
+ const dx=b.x-a.x,dy=b.y-a.y;
+ if(Math.abs(dx)<EPS){if(a.x<w.x||a.x>w.x+w.w)return false;}
+ else{
+  const u=(w.x-a.x)/dx,v=(w.x+w.w-a.x)/dx;
+  lo=Math.max(0,Math.min(u,v));hi=Math.min(1,Math.max(u,v));
+  if(lo>hi)return false;
  }
- return true;
+ if(Math.abs(dy)<EPS)return a.y>=w.y&&a.y<=w.y+w.h;
+ const u=(w.y-a.y)/dy,v=(w.y+w.h-a.y)/dy;
+ return Math.max(lo,Math.min(u,v))<=Math.min(hi,Math.max(u,v));
 }
 export function pointFree(map,p,r){
  if(p.x<r-EPS||p.y<r-EPS||p.x>map.width-r+EPS||p.y>map.height-r+EPS)return false;
@@ -24,20 +30,50 @@ export function pointFree(map,p,r){
 }
 export function travelClear(map,a,b,r){
  if(!pointFree(map,a,r)||!pointFree(map,b,r))return false;
- if(dist(a,b)<EPS)return true;
+ return clearSegment(map,a,b,r);
+}
+// Both endpoints have already passed the required clearance test.
+function clearSegment(map,a,b,r){
+ if(Math.abs(a.x-b.x)<EPS&&Math.abs(a.y-b.y)<EPS&&dist(a,b)<EPS)return true;
  const x0=Math.min(a.x,b.x)-r,x1=Math.max(a.x,b.x)+r,y0=Math.min(a.y,b.y)-r,y1=Math.max(a.y,b.y)+r;
  for(const w of map.walls){
   if(w.x>x1||w.x+w.w<x0||w.y>y1||w.y+w.h<y0)continue;
   if(intersectsRect(a,b,w))return false;
-  for(const x of [w.x,w.x+w.w])for(const y of [w.y,w.y+w.h])if(pointSegmentSq(x,y,a,b)<r*r-EPS)return false;
+  const d=r*r-EPS;
+  if(pointSegmentSq(w.x,w.y,a,b)<d||pointSegmentSq(w.x,w.y+w.h,a,b)<d||
+     pointSegmentSq(w.x+w.w,w.y,a,b)<d||pointSegmentSq(w.x+w.w,w.y+w.h,a,b)<d)return false;
  }
  return true;
 }
+// Store IDs and priorities separately so pushing a neighbor never allocates
+// a temporary entry. Keep the original strict tie-breaking order.
 class MinHeap{
- constructor(){this.items=[];}
- push(item){const a=this.items;a.push(item);let i=a.length-1;while(i){const p=(i-1)>>1;if(a[p].cost<=item.cost)break;a[i]=a[p];i=p;}a[i]=item;}
- pop(){const a=this.items,head=a[0],tail=a.pop();if(a.length){let i=0;while(true){let j=i*2+1;if(j>=a.length)break;if(j+1<a.length&&a[j+1].cost<a[j].cost)j++;if(a[j].cost>=tail.cost)break;a[i]=a[j];i=j;}a[i]=tail;}return head;}
- get length(){return this.items.length;}
+ constructor(){this.ids=[];this.priorities=[];this.length=0;}
+ push(id,cost){
+  const ids=this.ids,p=this.priorities;
+  let i=this.length++;
+  while(i){
+   const parent=(i-1)>>1;
+   if(p[parent]<=cost)break;
+   ids[i]=ids[parent];p[i]=p[parent];i=parent;
+  }
+  ids[i]=id;p[i]=cost;
+ }
+ pop(){
+  const ids=this.ids,p=this.priorities,head=ids[0],n=--this.length;
+  if(n){
+   const last=ids[n],cost=p[n];
+   let i=0;
+   while(i*2+1<n){
+    let child=i*2+1;
+    if(child+1<n&&p[child+1]<p[child])child++;
+    if(p[child]>=cost)break;
+    ids[i]=ids[child];p[i]=p[child];i=child;
+   }
+   ids[i]=last;p[i]=cost;
+  }
+  return head;
+ }
 }
 function getGrid(map,r){
  // Geometry, not round seed: reuse cache when fixed map is returned as a fresh snapshot.
@@ -55,17 +91,18 @@ function links(map,g,i,r){
  const x=i%g.nx,y=Math.floor(i/g.nx),out=[];
  for(let oy=-1;oy<=1;oy++)for(let ox=-1;ox<=1;ox++){
   if(!ox&&!oy)continue;const xx=x+ox,yy=y+oy;if(xx<0||yy<0||xx>=g.nx||yy>=g.ny)continue;
-  const j=yy*g.nx+xx;if(!g.free[j]||!travelClear(map,g.nodes[i],g.nodes[j],r+1))continue;
-  out.push([j,dist(g.nodes[i],g.nodes[j])]);
+  const j=yy*g.nx+xx;if(!g.free[j]||!clearSegment(map,g.nodes[i],g.nodes[j],r+1))continue;
+  out.push(j,dist(g.nodes[i],g.nodes[j]));
  }
  return g.edges[i]=out;
 }
 function connectors(map,g,p,r){
+ if(!pointFree(map,p,r))return [];
  const cx=clamp(Math.round((p.x-g.margin)/g.dx),0,g.nx-1),cy=clamp(Math.round((p.y-g.margin)/g.dy),0,g.ny-1),out=[];
  // Expand the connection window if an obstructed/slender corner has no nearest node.
  for(const reach of [2,4,7]){
   for(let y=Math.max(0,cy-reach);y<=Math.min(g.ny-1,cy+reach);y++)for(let x=Math.max(0,cx-reach);x<=Math.min(g.nx-1,cx+reach);x++){
-   const i=y*g.nx+x;if(g.free[i]&&travelClear(map,p,g.nodes[i],r))out.push([i,dist(p,g.nodes[i])]);
+   const i=y*g.nx+x;if(g.free[i]&&clearSegment(map,p,g.nodes[i],r))out.push([i,dist(p,g.nodes[i])]);
   }
   if(out.length)break;
  }
@@ -76,26 +113,41 @@ export function routeWaypoint(map,start,target,r){
  const goal={x:clamp(target.x,r,map.width-r),y:clamp(target.y,r,map.height-r)};
  const clearance=Math.max(0,r-.025); // allow legal tangency from a tank touching a wall
  if(travelClear(map,start,goal,clearance))return goal;
- const g=getGrid(map,r),starts=connectors(map,g,start,clearance),ends=connectors(map,g,goal,clearance),endSet=new Set(ends.map(e=>e[0]));
+ const g=getGrid(map,r),starts=connectors(map,g,start,clearance),ends=connectors(map,g,goal,clearance);
  if(!starts.length)return goal;
- const n=g.nodes.length,cost=new Float64Array(n).fill(Infinity),prev=new Int32Array(n).fill(-1),closed=new Uint8Array(n),queue=new MinHeap();
- const heuristic=i=>dist(g.nodes[i],goal);
- for(const [i,c] of starts){cost[i]=c;queue.push({i,cost:c+heuristic(i)});}
+ // Routes are synchronous. Reuse the per-grid search buffers without
+ // retaining any previous goal or path after the next reset.
+ const n=g.nodes.length;
+ const {cost,prev,closed,h,queue,end}=g.search??={cost:new Float64Array(n),prev:new Int32Array(n),
+  closed:new Uint8Array(n),h:new Float64Array(n),end:new Uint8Array(n),queue:new MinHeap()};
+ cost.fill(Infinity);prev.fill(-1);closed.fill(0);queue.length=0;end.fill(0);
+ for(const [id] of ends)end[id]=1;
+ const heuristic=i=>(h[i]=dist(g.nodes[i],goal));
+ for(const [i,c] of starts){cost[i]=c;queue.push(i,c+heuristic(i));}
  let best=-1,bestDist=Infinity;
  while(queue.length){
-  const {i}=queue.pop();if(closed[i])continue;closed[i]=1;
-  const h=heuristic(i);if(h<bestDist){best=i;bestDist=h;}
+  const i=queue.pop();if(closed[i])continue;closed[i]=1;
+  if(h[i]<bestDist){best=i;bestDist=h[i];}
   // A* stops once a node with unobstructed connection to goal is reached.
-  if(endSet.has(i)){best=i;break;}
-  for(const [j,length] of links(map,g,i,r)){
-   if(closed[j])continue;const v=cost[i]+length;if(v+EPS<cost[j]){cost[j]=v;prev[j]=i;queue.push({i:j,cost:v+heuristic(j)});}
+  if(end[i]){best=i;break;}
+  const edges=links(map,g,i,r);
+  for(let k=0;k<edges.length;k+=2){
+   const j=edges[k];
+   if(closed[j])continue;
+   const v=cost[i]+edges[k+1];
+   if(v+EPS<cost[j]){
+    if(cost[j]===Infinity)heuristic(j);
+    cost[j]=v;prev[j]=i;queue.push(j,v+h[j]);
+   }
   }
  }
  if(best<0)return goal;
- const path=[];for(let at=best;at!==-1;at=prev[at])path.push(g.nodes[at]);path.reverse();
- // Skip short grid waypoints whenever a longer segment remains safely reachable.
- for(let i=path.length-1;i>=0;i--)if(dist(start,path[i])>2&&travelClear(map,start,path[i],clearance))return path[i];
- return path[0]||goal;
+ let first=goal;
+ for(let at=best;at!==-1;at=prev[at]){
+  first=g.nodes[at];
+  if(dist(start,first)>2&&clearSegment(map,start,first,clearance))break;
+ }
+ return first;
 }
 /** Conservative connectivity diagnostic for spawn points, not a hard validity rule.
  * Grid resolution may miss extremely thin but physically passable corridors. */
@@ -107,7 +159,13 @@ export function analyzeConnectivity(map,r=17){
   if(assigned.has(i))continue;
   seen.fill(0);const queue=[];
   for(const [j] of starts[i])if(!seen[j]){seen[j]=1;queue.push(j);}
-  for(let at=0;at<queue.length;at++)for(const [j] of links(map,g,queue[at],r))if(!seen[j]){seen[j]=1;queue.push(j);}
+  for(let at=0;at<queue.length;at++){
+   const edges=links(map,g,queue[at],r);
+   for(let k=0;k<edges.length;k+=2){
+    const j=edges[k];
+    if(!seen[j]){seen[j]=1;queue.push(j);}
+   }
+  }
   const group=[i];assigned.add(i);
   for(let j=i+1;j<starts.length;j++){
     if(assigned.has(j))continue;

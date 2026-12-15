@@ -896,3 +896,33 @@ test('a saved lineup restores seats and rules independently of device preference
  assert.equal(by('start').disabled,false);
  assert.deepEqual(data().settings.seats,data().lineups[0].seats);
 });
+
+test('the evaluation dialog uses the selected parallel limit and persists the speed report',async t=>{
+ const {LocalWorker}=await import('../scripts/eval-node.mjs');
+ const {showEvaluation}=await import('../src/lab-view.mjs');
+ const {Library}=await import('../src/storage.mjs');
+ const db=new Library({getItem(){return this.v;},setItem(_,v){this.v=v;}});
+ const {ids}=harness(),by=id=>ids.get(id);
+ const workers=[];
+ const original=globalThis.Worker;
+ globalThis.Worker=class extends LocalWorker{
+  constructor(url){super(url);workers.push(this);}
+  addEventListener(){}
+ };
+ t.after(()=>{if(original)globalThis.Worker=original;else delete globalThis.Worker;});
+ const seats=['pursuit','bank','guard'].map(kind=>({key:kind,name:kind,kind}));
+ showEvaluation({seats,map:{key:'classic',map:null,name:'Classic'},seed:12,seconds:1,
+  saveGame:m=>db.recordMatch(m),save:r=>db.saveEvaluation(r)});
+ by('evalMap').value='current';by('evalParallel').value='2';by('evalParallel').onchange();
+ assert.match(by('evalParallelHint').textContent,/并行 2 局/);
+ await by('runEvaluation').onclick();
+ assert.equal(workers.length,2);
+ assert.equal(by('evalStatus').textContent,'评测完成');
+ assert.equal(db.data.history.length,6);
+ const saved=db.data.evaluations[0];
+ assert.equal(saved.concurrency,2);assert.ok(saved.elapsedMs>=1);
+ assert.ok(by('evalResult').children.some(e=>e.textContent.includes('局/秒')));
+ by('closeEvaluation').click();
+ const other=new Library({getItem(){return this.v;},setItem(_,v){this.v=v;}});
+ other.import(JSON.parse(db.export()));assert.deepEqual(other.data,db.data);
+});

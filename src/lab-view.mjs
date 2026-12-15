@@ -1,3 +1,4 @@
+import {plannedConcurrency} from './evaluation-pool.mjs';
 import {compareRatings,criteria,historyRatings,sampleLabel,RATING_MIN_ROUNDS,indexText,mapSensitivity,INDEX_VERSION} from './rating.mjs';
 import {ratingPanel} from './rating-view.mjs';
 import {$,element,option,button,download} from './ui.mjs';
@@ -234,6 +235,7 @@ function comparisonPanel(report,sorted){
 function renderEvaluation(r,viewBatch){
  const root=$('evalResult'),duel=r.type==='duel';
  root.replaceChildren(note((duel?'两两单挑':'轮换混战')+(r.planned?' · 提前停止 · 原计划 ':' · ')+r.maps.length+' 张地图 × '+r.cycles+' 轮 · 种子 '+r.seed+' · 每局 '+r.seconds+' 秒 · 有效 '+(r.total-r.excluded)+' / '+(r.planned??r.total)+' 局'));
+ if(r.concurrency)root.append(note('并发上限 '+r.concurrency+' 局 · 用时 '+decimal(r.elapsedMs/1000)+' 秒 · '+decimal((r.total-r.excluded)*1000/Math.max(1,r.elapsedMs))+' 局/秒（不含暂停）。'));
  const rated=r.indexVersion===INDEX_VERSION;
  const sorted=r.players.slice().sort((a,b)=>(b.index??-1)-(a.index??-1)||(b.rate??-1)-(a.rate??-1)||(a.rank??Infinity)-(b.rank??Infinity));
  table(root,['选手',...(rated?['综合指数']:[]),'胜局率','胜率 95% 参考区间','胜 / 平 / 负','平均排名','排名标准差','前 25%','逆转率','命中率','平均决策','P95','异常'],
@@ -288,17 +290,20 @@ export function showEvaluation({seats,map,seed,seconds,save,saveGame,onClose,rep
   $('evalCsv').hidden=$('saveEvaluation').hidden=$('batchGames').hidden=estimate.hidden=true;
   $('evalCsv').onclick=$('saveEvaluation').onclick=$('batchGames').onclick=null;
  }
- const config=()=>({seats,seed:Number($('evalSeed').value)>>>0,seconds:Number($('evalSeconds').value)||seconds,recordReplay:$('evalRecord').value==='on',cycles:Number($('evalCycles').value),
+ const config=()=>({seats,parallel:Number($('evalParallel').value),seed:Number($('evalSeed').value)>>>0,seconds:Number($('evalSeconds').value)||seconds,recordReplay:$('evalRecord').value==='on',cycles:Number($('evalCycles').value),
   type:$('evalType').value,maps:$('evalMap').value==='current'?[map]:PRESETS.map(m=>({key:m.id,name:m.name,map:m.id==='classic'?null:m}))});
  function update(){
   const plan=config(),n=trialCount(plan);
+  const lanes=plannedConcurrency(plan,n);
+  $('evalParallelHint').textContent=seats.length<2?'':(lanes>1?'预计并行 '+lanes+' 局。暂停后会先跑完在途对局。':'按顺序逐局运行。')+
+   (seats.some(s=>s.kind==='custom')?' 自定义 AI 较多时，降低并发可减少超时。':'');
   $('evalRoster').textContent=seats.map(title).join(' · ');
   status.textContent=seats.length<2?'至少需要两位不同的 AI。':n+' 局 · 每位 '+(plan.type==='duel'?2*n/seats.length:n)+' 局 · 单局 '+plan.seconds+' 秒';
   start.disabled=seats.length<2;
  }
- $('evalSeed').value=String(seed??0);$('evalSeconds').value=String(seconds??30);$('evalRecord').value='off';
+ $('evalParallel').value='0';$('evalSeed').value=String(seed??0);$('evalSeconds').value=String(seconds??30);$('evalRecord').value='off';
  $('evalMap').value='suite';$('evalType').value='duel';$('evalCycles').value='1';
- $('evalSeconds').onchange=$('evalMap').onchange=$('evalType').onchange=$('evalCycles').onchange=update;
+ $('evalParallel').onchange=$('evalSeconds').onchange=$('evalMap').onchange=$('evalType').onchange=$('evalCycles').onchange=update;
  $('evalResult').replaceChildren();status.textContent='';
  $('evalSetup').hidden=start.hidden=!!report;
  resetActions();pause.hidden=bar.hidden=stop.hidden=true;
@@ -314,31 +319,33 @@ export function showEvaluation({seats,map,seed,seconds,save,saveGame,onClose,rep
   start.hidden=$('evalSetup').hidden=true;bar.hidden=stop.hidden=pause.hidden=false;
   bar.value=0;bar.max=trialCount(plan);
   status.textContent='正在评测…';
-  let last=0,startTime=performance.now(),pausedAt=0,requested=false,savedClips=0;
+  let last=0,startTime=performance.now(),pausedAt=0,requested=false,savedClips=0,lanes=1;
   pause.textContent='暂停';
   stop.onclick=()=>active.abort();
   pause.onclick=()=>{
    requested=!requested;pause.textContent=requested?'继续':'暂停';
-   if(requested)status.textContent='本局结束后暂停';
+   if(requested)status.textContent='正在等待已开始的对局结束…';
    else{
-    if(resume){startTime+=performance.now()-pausedAt;resume();resume=null;}
+    if(resume){startTime+=performance.now()-pausedAt;pausedAt=0;resume();resume=null;}
     status.textContent='继续评测…';
    }
   };
   active.signal.addEventListener('abort',()=>{resume?.();resume=null;},{once:true});
   try{
    const result=await evaluate(plan,{signal:active.signal,keepCompleted:true,
+    isPaused:()=>requested,
+    onParallelism:n=>{lanes=n;},
     onGame:game=>{if(saveGame?.(game)?.replay)savedClips++;},
     beforeGame:()=>{
      if(!requested)return;
-     pausedAt=performance.now();status.textContent='已暂停 · 进度 '+bar.value+' / '+bar.max+' 局';
+     pausedAt=performance.now();estimate.hidden=true;status.textContent='已暂停 · 进度 '+bar.value+' / '+bar.max+' 局';
      return new Promise(resolve=>{resume=resolve;});
     },
     progress:(n,total,excluded)=>{
      const now=performance.now();
      if(n===1||now-last>500||n===total||requested){
       last=now;bar.value=n;
-      status.textContent='已完成 '+(n-excluded)+' / '+total+' 局'+(excluded?' · 异常 '+excluded+' 局':'');
+      status.textContent=(lanes>1?'并行 '+lanes+' 局':'串行')+' · 已完成 '+(n-excluded)+' / '+total+' 局'+(excluded?' · 异常 '+excluded+' 局':'');
       if(n>=3&&n<total){
        const t=Math.ceil((now-startTime)/1000*(total-n)/n);
        estimate.hidden=false;
@@ -347,6 +354,8 @@ export function showEvaluation({seats,map,seed,seconds,save,saveGame,onClose,rep
      }
     }});
    if(!dialog.open||controller!==active)return;
+   result.concurrency=lanes;
+   result.elapsedMs=Math.max(1,Math.round((pausedAt||performance.now())-startTime));
    renderEvaluation(result,viewBatch);
    estimate.hidden=!plan.recordReplay;
    if(plan.recordReplay){
@@ -367,7 +376,7 @@ export function showEvaluation({seats,map,seed,seconds,save,saveGame,onClose,rep
  $('closeEvaluation').onclick=()=>{controller?.abort();dialog.close();};
  dialog.onclose=()=>{
   controller?.abort();controller=null;pause.onclick=null;resetActions();
-  $('evalSeconds').onchange=$('evalMap').onchange=$('evalType').onchange=$('evalCycles').onchange=start.onclick=stop.onclick=$('saveEvaluation').onclick=$('closeEvaluation').onclick=dialog.onclose=null;
+  $('evalParallel').onchange=$('evalSeconds').onchange=$('evalMap').onchange=$('evalType').onchange=$('evalCycles').onchange=start.onclick=stop.onclick=$('saveEvaluation').onclick=$('closeEvaluation').onclick=dialog.onclose=null;
   $('evalResult').replaceChildren();onClose?.();
  };
  dialog.showModal();
