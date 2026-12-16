@@ -2,6 +2,8 @@
  * Ricochet Lab — deterministic, DOM-independent simulation.
  * Coordinate system: +x right, +y down; angles in radians, clockwise.
  */
+import {competition} from './modes.mjs';
+import {startGame,advanceGame,objectiveState} from './objectives.mjs';
 import {fitArena} from './spawns.mjs';
 import {validateMap, presetMap} from "./maps.mjs";
 export const VERSION = 2;
@@ -21,7 +23,9 @@ export function normalizeAction(raw) {
   if (!raw || typeof raw !== 'object') return {...EMPTY_ACTION};
   let x=finite(raw.moveX)?clamp(raw.moveX,-1,1):0, y=finite(raw.moveY)?clamp(raw.moveY,-1,1):0;
   const len=Math.hypot(x,y); if(len>1){x/=len;y/=len;}
-  return {moveX:x,moveY:y,aim:finite(raw.aim)?Math.atan2(Math.sin(raw.aim),Math.cos(raw.aim)):null,fire:raw.fire===true};
+  const action={moveX:x,moveY:y,aim:finite(raw.aim)?Math.atan2(Math.sin(raw.aim),Math.cos(raw.aim)):null,fire:raw.fire===true};
+  if(typeof raw.message==='string')action.message=raw.message.slice(0,32);
+  return action;
 }
 export function rng(seed=1) {
   let s=(Number(seed)>>>0)||1;
@@ -121,9 +125,9 @@ function nearbyTanks(tanks,r,width){
  };
 }
 export class Arena {
-  constructor({seed=1,rules={},playerCount=2,map=null,spawnOffset=0}={}) {
-    if(!Number.isSafeInteger(playerCount)||playerCount<2)throw new RangeError("参赛人数必须为至少 2 的整数");
-    this.playerCount=playerCount;
+  constructor({seed=1,rules={},playerCount=2,map=null,spawnOffset=0,competition:config=null}={}) {
+    if(!Number.isSafeInteger(playerCount)||playerCount<(config?.mode==='survival'?1:2))throw new RangeError("参赛人数必须为至少 2 的整数");
+    this.playerCount=playerCount;this.competition=competition(config,playerCount);
     const offset=Number(spawnOffset);this.spawnOffset=Number.isFinite(offset)?((Math.trunc(offset)%playerCount)+playerCount)%playerCount:0;
     this.rules={...RULES,...rules};
     for(const key of ['tankRadius','tankSpeed','turnSpeed','bulletRadius','bulletSpeed','fireCooldown','bulletLife','roundTime'])if(!finite(this.rules[key])||this.rules[key]<=0)throw new RangeError('Invalid rule: '+key);
@@ -150,32 +154,37 @@ export class Arena {
     this.distance=Array(this.playerCount).fill(0);
     this.impacts=[];
     this.bullets=[];this.roundTick=0;this.status='running';this.roundWinner=null;
-    this.events=[{type:'round',round:this.round}]; 
+    this.events=[{type:'round',round:this.round}];
+    if(this.competition)startGame(this);
   }
   nextRound(){if(this.status==='roundOver')this.startRound();}
   snapshot(id){
     const copy=t=>({...t,radius:this.rules.tankRadius,alive:t.hp>0});
     const self=this.tanks[id];
     if(!self)throw new RangeError("Invalid tank id");
-    const opponents=this.tanks.filter(t=>t.id!==id);
+    const opponents=this.game?this.tanks.filter(t=>t.team!==self.team&&!t.waiting):this.tanks.filter(t=>t.id!==id);
     let nearest=null,best=Infinity;
     for(const t of opponents){
       if(t.hp<=0)continue;
       const d=Math.hypot(t.x-self.x,t.y-self.y);
       if(d<best){nearest=t;best=d;}
     }
-    if(!nearest)nearest=opponents.reduce((a,b)=>Math.hypot(a.x-self.x,a.y-self.y)<=Math.hypot(b.x-self.x,b.y-self.y)?a:b);
-    return {apiVersion:VERSION,tick:this.tick,roundTick:this.roundTick,dt:DT,round:this.round,
+    if(!nearest&&opponents.length)nearest=opponents.reduce((a,b)=>Math.hypot(a.x-self.x,a.y-self.y)<=Math.hypot(b.x-self.x,b.y-self.y)?a:b);
+    return {apiVersion:VERSION,mode:this.competition?.mode??'classic',
+      ...(this.game?{objective:objectiveState(this,id),allies:this.tanks.filter(t=>t.team===self.team&&t.id!==id&&!t.waiting).map(copy)}:{}),tick:this.tick,roundTick:this.roundTick,dt:DT,round:this.round,
       playerCount:this.playerCount,aliveCount:this.tanks.filter(t=>t.hp>0).length,
-      timeLeft:Math.max(0,this.rules.roundTime-this.roundTick*DT),seed:this.map.seed,
+      timeLeft:Math.max(0,this.rules.roundTime+(this.game?.extra||0)-this.roundTick*DT),seed:this.map.seed,
       map:{name:this.map.name,width:this.map.width,height:this.map.height,walls:this.map.walls.map(w=>({...w})),spawns:this.map.spawns.map(p=>({...p}))},
-      rules:{...this.rules},self:copy(self),opponent:copy(nearest),opponents:opponents.map(copy),
-      tanks:this.tanks.map(copy),bullets:this.bullets.map(b=>({...b})),score:[...this.score]};
+      rules:{...this.rules},self:copy(self),opponent:nearest?copy(nearest):{...copy(self),id:-1,hp:0,alive:false},opponents:opponents.map(copy),
+      tanks:(this.competition?.mode==='relay'?this.tanks.filter(t=>!t.waiting):this.tanks).map(copy),bullets:this.bullets.map(b=>({...b})),score:[...this.score]};
   }
   step(actions=[]){
     if(this.status!=='running')return [];
     this.events=[];this.tick++;this.roundTick++;
     const r=this.rules,commands=this.tanks.map(t=>normalizeAction(actions[t.id]));
+    if(this.competition?.radio&&this.roundTick%6===1){
+      this.game.messages=commands.flatMap((a,i)=>a.message&&this.tanks[i].hp?[{from:i,text:a.message}]:[]);
+    }
     const nearby=nearbyTanks(this.tanks,r,this.map.width);
     const activeShots=new Uint32Array(this.playerCount);
     for(const b of this.bullets)activeShots[b.owner]++;
@@ -201,6 +210,7 @@ export class Arena {
     }
     for(const id of order){
       const t=this.tanks[id],a=commands[id];if(t.hp<=0||!a.fire||t.cooldown>EPS)continue;
+      if(t.shield)t.shield=0;
       if(activeShots[id]>=r.maxBulletsPerTank)continue;
       const muzzle=r.tankRadius+r.bulletRadius+8,ux=Math.cos(t.aim),uy=Math.sin(t.aim);
       // Do not spawn a projectile inside/across a wall.
@@ -218,6 +228,7 @@ export class Arena {
         let best=wall?wall.t:1+EPS,target=null;
         for(const t of nearby(b.x,b.y,r.tankRadius+r.bulletRadius+Math.max(Math.abs(dx),Math.abs(dy)))){
           if(t.hp<=0||(t.id===b.owner&&b.bounces===0))continue;
+          if(this.game&&(t.shield||t.id!==b.owner&&t.team===this.tanks[b.owner].team))continue;
           const hit=rayCircle(b.x,b.y,dx,dy,t.x,t.y,r.tankRadius+r.bulletRadius);
           if(hit!==null&&(hit<best||(hit===best&&target&&t.id<target.id))){best=hit;target=t;}
         }
@@ -241,6 +252,7 @@ export class Arena {
       const previous=t.hp;t.hp=Math.max(0,t.hp-damage[i]);
       if(previous>0&&t.hp===0){t.vx=0;t.vy=0;const owner=lastHit[i];if(owner!==null&&owner!==i)this.tanks[owner].kills++;this.events.push({type:'elimination',id:i,owner});}
     });
+    if(this.game){advanceGame(this);return this.events;}
     const alive=this.tanks.filter(t=>t.hp>0);
     if(alive.length<=1||this.roundTick*DT>=r.roundTime-EPS){
       const hpMax=this.tanks.reduce((max,t)=>Math.max(max,t.hp),0),leaders=this.tanks.filter(t=>t.hp===hpMax&&t.hp>0);

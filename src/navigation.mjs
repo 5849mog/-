@@ -175,3 +175,17 @@ export function analyzeConnectivity(map,r=17){
  }
  return {connected:groups.length===1,groups:groups.map(a=>a.map(x=>x+1))};
 }
+
+// Reuse the same obstacle graph as the bots for objectives and safe spawn sites.
+export function reachableSites(map,r){
+ const g=getGrid(map,r),seen=new Uint8Array(g.nodes.length),queue=[];
+ function visit(i){if(!seen[i]){seen[i]=1;queue.push(i);}}
+ for(const [j] of connectors(map,g,map.spawns[0],r))visit(j);
+ for(let k=0;k<queue.length;k++){
+  const edges=links(map,g,queue[k],r);
+  for(let i=0;i<edges.length;i+=2)visit(edges[i]);
+ }
+ if(!queue.length||map.spawns.some(p=>!connectors(map,g,p,r).some(([i])=>seen[i])))
+  throw Error('出生点之间未找到可通行路线。请拓宽通道或更换地图。');
+ return queue.map(i=>g.nodes[i]);
+}

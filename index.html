@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0c1016"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.16.0"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0c1016"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.17.0"></head>
 <body>
 <header class="top">
   <div class="brand"><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="currentColor" rx="10"/><path d="m7 26 8-16 10 0-4 8h-8l9 8" fill="none" stroke="#0c1719" stroke-width="3.8" stroke-linejoin="round"/><circle cx="27" cy="26" r="2.5" fill="#0c1719"/></svg>Ricochet Lab</div>
@@ -19,6 +19,7 @@
     <strong id="mapLabel"></strong><div class="clock" id="timer">01:35</div>
     <div class="score-status"><span id="round"></span><span id="state" role="status"></span></div>
   </div>
+  <div id="objectiveHud" class="objective-hud" hidden></div>
   <div id="scoreboard" class="score-grid"></div>
   <div class="arena-shell">
     <canvas id="arena" tabindex="0" width="960" height="600" aria-label="坦克对战地图"></canvas>
@@ -43,6 +44,28 @@
 <aside class="settings">
   <section class="panel">
     <div class="panel-title"><h2 id="configTitle">对局设置</h2><button class="link" data-go="algorithmsView">管理算法 ↗</button></div>
+    <div class="mode-picker">
+     <div class="panel-title"><label for="competition">竞技模式</label><button class="link" id="modeReset" hidden>恢复默认</button></div>
+     <select id="competition"></select>
+     <p class="tip" id="modeHelp"></p>
+     <details id="modeOptions" hidden>
+      <summary id="modeBrief">玩法设置</summary>
+      <div class="mode-fields">
+       <label id="targetField">目标积分<input type="number" id="target" min="1" max="999"></label>
+       <label id="delayField">复活秒数<input type="number" id="delay" min="1" max="10"></label>
+       <label id="pointsField">据点数<input type="number" id="points" min="1" max="5"></label>
+       <label id="capacityField">携带上限<input type="number" id="capacity" min="1" max="20"></label>
+      </div>
+      <label id="teamChoice"><input type="checkbox" id="teamPlay"> 分队协作</label>
+      <div id="teamSetup">
+       <div class="card-actions" aria-label="两队快捷阵容"><button id="squad2">2v2</button><button id="squad3">3v3</button><button id="squad5">5v5</button><button id="shuffleRelay" hidden>打乱出场</button></div>
+       <div class="pair"><label>队伍数<input type="number" min="2" id="teamCount"></label><label><input type="checkbox" id="teamRadio"> 队内通信</label></div>
+       <div class="card-actions"><button id="teams-even">均分</button><button id="teams-shuffle">随机</button><button id="teams-algorithm">按算法</button></div>
+       <p class="tip">席位右侧数字为队号，可逐席调整。</p>
+      </div>
+     </details>
+     <p id="modeWarning" class="error" hidden></p>
+    </div>
     <div class="mode-tabs"><button id="humanAI">人机对战</button><button id="allAI">AI 对战</button></div>
     <div class="count-control"><label for="playerCount">参赛人数</label><input id="playerCount" type="number" inputmode="numeric" min="2" step="1" value="2"></div>
     <div class="count-tabs" id="countTabs" role="group" aria-label="参赛方数"><button data-count="2" class="selected">2 方</button><button data-count="3">3 方</button><button data-count="4">4 方</button><button data-count="5">5 方</button></div>
@@ -103,7 +126,7 @@
   <div class="section-header"><h1>算法库</h1><button id="newAlgorithm" class="primary">＋ 新建算法</button></div>
   <section class="panel guidance"><button id="copyPrompt" class="primary">复制 AI 开发规范</button><details><summary>查看规范</summary><pre id="promptText"></pre></details></section>
   <details class="fold" id="leaderboard">
-   <summary>综合指数榜</summary>
+   <summary>经典综合指数榜</summary>
    <div class="rank-options">
     <select id="rankingMode" aria-label="榜单对局类型"><option value="all">全部类型</option><option value="duel">仅单挑</option><option value="melee">仅混战</option></select>
     <select id="rankingSource" aria-label="榜单战报来源"><option value="all">全部来源</option><option value="daily">仅日常</option><option value="evaluation">仅标准评测</option></select>
@@ -166,16 +189,18 @@
 </aside>
 </main>
 <main id="historyView" class="view single-page" hidden>
- <section class="workspace-main"><div class="section-header"><div><h1>比赛档案</h1><p>每局结束自动保存。未完赛也保留小局数据，整场胜率只统计已完赛的比赛。</p></div><div class="editor-actions"><button id="importReplay">导入回放</button><input type="file" id="replayFile" accept=".json,application/json" hidden><button id="exportHistory">导出战绩 CSV</button><button id="exportBackup" class="primary">导出完整备份</button><button id="importBackup">从备份恢复</button><input id="backupFile" type="file" accept=".json,application/json" hidden></div></div>
+ <section class="workspace-main"><div class="section-header"><div><h1>比赛档案</h1><p>每局结束自动保存。未完赛也保留小局数据，选择具体玩法可查看成绩榜。经典整场胜率只统计已完赛的比赛。</p></div><div class="editor-actions"><button id="importReplay">导入回放</button><input type="file" id="replayFile" accept=".json,application/json" hidden><button id="exportHistory">导出战绩 CSV</button><button id="exportBackup" class="primary">导出完整备份</button><button id="importBackup">从备份恢复</button><input id="backupFile" type="file" accept=".json,application/json" hidden></div></div>
  <details id="evalHistory" hidden><summary>标准评测报告</summary><div id="evalHistoryList"></div></details>
  <div class="archive-controls">
   <input id="historySearch" type="search" placeholder="搜索地图、选手、版本或种子" aria-label="搜索战报">
   <select id="historySource" aria-label="战报来源"><option value="all">全部来源</option><option value="daily">日常对局</option><option value="evaluation">标准评测</option></select>
+  <select id="historyGame" aria-label="竞技模式"><option value="all">全部玩法</option></select>
   <select id="historyMode" aria-label="对局类型"><option value="all">全部类型</option><option value="duel">单挑</option><option value="melee">混战</option></select>
   <select id="historyFlag" aria-label="战报状态"><option value="all">全部状态</option><option value="replay">有回放</option><option value="partial">未完赛</option><option value="human">有玩家</option><option value="draw">平局</option><option value="error">有异常</option></select>
   <select id="historySort" aria-label="战报排序"><option value="all">最新在前</option><option value="oldest">最早在前</option><option value="duration">最长在前</option><option value="size">人数最多</option></select>
  </div>
  <div class="mini-row"><span id="historyCount" role="status"></span><button id="historyReset" class="link" hidden>重置筛选</button></div>
+ <details id="modeRanks" hidden><summary>玩法成绩榜</summary><p class="tip" id="modeBasis"></p><div id="modeLeaders"></div></details>
  <div id="historyList" class="library-list"></div><button id="moreHistory" class="wide" hidden>加载更多</button><p class="tip">日常和标准评测各保留最近 100 份战报。回放优先保留近期比赛，请及时导出重要回放。换设备时，请导出完整备份，再在新设备上选择「从备份恢复」。备份包含本机已保存的算法、地图、战绩和对局设置。</p></section>
 </main>
 <dialog class="panel" id="report" aria-labelledby="reportTitle">
@@ -236,6 +261,7 @@
 </dialog>
 <dialog class="panel studio replay" id="replayDialog" aria-labelledby="replayTitle">
  <div class="panel-title"><h2 id="replayTitle">比赛回放</h2><button class="link" id="exportReplay">导出回放</button><button id="exitReplay">关闭</button></div>
+ <div id="replayHud" class="objective-hud" hidden></div>
  <canvas id="replayCanvas" aria-label="点击选手跟随，再点空白回到全景"></canvas>
  <p id="replayTime" class="tip"></p>
  <input id="timeline" aria-label="回放进度" type="range" min="0" step="1" value="0">
@@ -289,7 +315,7 @@
  <div class="panel-title"><h2 id="insightTitle">战绩趋势</h2><button id="closeInsight">关闭</button></div>
  <select id="insightVersion" aria-label="统计版本"></select><div id="insightBody"></div>
 </dialog>
-<footer>Ricochet Lab　·　v0.16.0　·　数据保存在本机浏览器</footer>
+<footer>Ricochet Lab　·　v0.17.0　·　数据保存在本机浏览器</footer>
 <dialog class="panel studio" id="startupError" aria-labelledby="startupTitle">
   <h2 id="startupTitle">未能启动竞技场</h2>
   <p class="tip" id="startupHelp"></p>
@@ -299,47 +325,51 @@
 <script type="importmap">
 {
   "imports": {
-    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.16.0",
-    "./src/allocation.mjs": "./src/allocation.mjs?v=0.16.0",
-    "./src/analysis.mjs": "./src/analysis.mjs?v=0.16.0",
-    "./src/app.mjs": "./src/app.mjs?v=0.16.0",
-    "./src/archive.mjs": "./src/archive.mjs?v=0.16.0",
-    "./src/bots.mjs": "./src/bots.mjs?v=0.16.0",
-    "./src/code-editor.mjs": "./src/code-editor.mjs?v=0.16.0",
-    "./src/controller.mjs": "./src/controller.mjs?v=0.16.0",
-    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.16.0",
-    "./src/engine.mjs": "./src/engine.mjs?v=0.16.0",
-    "./src/evaluation-pool.mjs": "./src/evaluation-pool.mjs?v=0.16.0",
-    "./src/evaluation-trial.mjs": "./src/evaluation-trial.mjs?v=0.16.0",
-    "./src/evaluation-worker.mjs": "./src/evaluation-worker.mjs?v=0.16.0",
-    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.16.0",
-    "./src/hud.mjs": "./src/hud.mjs?v=0.16.0",
-    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.16.0",
-    "./src/leaderboard.mjs": "./src/leaderboard.mjs?v=0.16.0",
-    "./src/lineups.mjs": "./src/lineups.mjs?v=0.16.0",
-    "./src/map-tools.mjs": "./src/map-tools.mjs?v=0.16.0",
-    "./src/maps.mjs": "./src/maps.mjs?v=0.16.0",
-    "./src/navigation.mjs": "./src/navigation.mjs?v=0.16.0",
-    "./src/performance.mjs": "./src/performance.mjs?v=0.16.0",
-    "./src/prompt.mjs": "./src/prompt.mjs?v=0.16.0",
-    "./src/rating-view.mjs": "./src/rating-view.mjs?v=0.16.0",
-    "./src/rating.mjs": "./src/rating.mjs?v=0.16.0",
-    "./src/render.mjs": "./src/render.mjs?v=0.16.0",
-    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.16.0",
-    "./src/replay.mjs": "./src/replay.mjs?v=0.16.0",
-    "./src/report.mjs": "./src/report.mjs?v=0.16.0",
-    "./src/series.mjs": "./src/series.mjs?v=0.16.0",
-    "./src/simulate.mjs": "./src/simulate.mjs?v=0.16.0",
-    "./src/spawns.mjs": "./src/spawns.mjs?v=0.16.0",
-    "./src/storage.mjs": "./src/storage.mjs?v=0.16.0",
-    "./src/timeline.mjs": "./src/timeline.mjs?v=0.16.0",
-    "./src/ui.mjs": "./src/ui.mjs?v=0.16.0",
-    "./src/versions.mjs": "./src/versions.mjs?v=0.16.0"
+    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.17.0",
+    "./src/allocation.mjs": "./src/allocation.mjs?v=0.17.0",
+    "./src/analysis.mjs": "./src/analysis.mjs?v=0.17.0",
+    "./src/app.mjs": "./src/app.mjs?v=0.17.0",
+    "./src/archive.mjs": "./src/archive.mjs?v=0.17.0",
+    "./src/bots.mjs": "./src/bots.mjs?v=0.17.0",
+    "./src/code-editor.mjs": "./src/code-editor.mjs?v=0.17.0",
+    "./src/controller.mjs": "./src/controller.mjs?v=0.17.0",
+    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.17.0",
+    "./src/engine.mjs": "./src/engine.mjs?v=0.17.0",
+    "./src/evaluation-pool.mjs": "./src/evaluation-pool.mjs?v=0.17.0",
+    "./src/evaluation-trial.mjs": "./src/evaluation-trial.mjs?v=0.17.0",
+    "./src/evaluation-worker.mjs": "./src/evaluation-worker.mjs?v=0.17.0",
+    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.17.0",
+    "./src/hud.mjs": "./src/hud.mjs?v=0.17.0",
+    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.17.0",
+    "./src/leaderboard.mjs": "./src/leaderboard.mjs?v=0.17.0",
+    "./src/lineups.mjs": "./src/lineups.mjs?v=0.17.0",
+    "./src/map-tools.mjs": "./src/map-tools.mjs?v=0.17.0",
+    "./src/maps.mjs": "./src/maps.mjs?v=0.17.0",
+    "./src/mode-settings.mjs": "./src/mode-settings.mjs?v=0.17.0",
+    "./src/mode-view.mjs": "./src/mode-view.mjs?v=0.17.0",
+    "./src/modes.mjs": "./src/modes.mjs?v=0.17.0",
+    "./src/navigation.mjs": "./src/navigation.mjs?v=0.17.0",
+    "./src/objectives.mjs": "./src/objectives.mjs?v=0.17.0",
+    "./src/performance.mjs": "./src/performance.mjs?v=0.17.0",
+    "./src/prompt.mjs": "./src/prompt.mjs?v=0.17.0",
+    "./src/rating-view.mjs": "./src/rating-view.mjs?v=0.17.0",
+    "./src/rating.mjs": "./src/rating.mjs?v=0.17.0",
+    "./src/render.mjs": "./src/render.mjs?v=0.17.0",
+    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.17.0",
+    "./src/replay.mjs": "./src/replay.mjs?v=0.17.0",
+    "./src/report.mjs": "./src/report.mjs?v=0.17.0",
+    "./src/series.mjs": "./src/series.mjs?v=0.17.0",
+    "./src/simulate.mjs": "./src/simulate.mjs?v=0.17.0",
+    "./src/spawns.mjs": "./src/spawns.mjs?v=0.17.0",
+    "./src/storage.mjs": "./src/storage.mjs?v=0.17.0",
+    "./src/timeline.mjs": "./src/timeline.mjs?v=0.17.0",
+    "./src/ui.mjs": "./src/ui.mjs?v=0.17.0",
+    "./src/versions.mjs": "./src/versions.mjs?v=0.17.0"
   }
 }
 </script>
 <script type="module">
-  import('./src/app.mjs?v=0.16.0').catch(error=>{
+  import('./src/app.mjs?v=0.17.0').catch(error=>{
     const get=id=>document.getElementById(id);
     get('startupHelp').textContent=location.protocol==='file:'
       ?'请通过网站地址打开，或在项目目录运行 npm run serve 后访问 http://localhost:8080。'

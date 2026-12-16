@@ -41,7 +41,7 @@ function margins(values,span){
  return out;
 }
 export function roundPoints(r,places){
- if(!r.impacts||!r.distance||r.failedSeats?.length||!r.ticks||r.hp.length<2)return null;
+ if(r.game||!r.impacts||!r.distance||r.failedSeats?.length||!r.ticks||r.hp.length<2)return null;
  const n=r.hp.length;
  places??=placements(r);
  const shots=sum(r.shots),pooled=shots?sum(r.hits)/shots:0;
@@ -79,6 +79,7 @@ export function historyRatings(history){
  if(cache.has(history))return cache.get(history);
  const byKey=new Map();
  for(const h of history){
+  if(h.competition)continue;
   const keys=h.seats.map(identity),members=new Map();
   keys.forEach((key,i)=>{
    if(!members.has(key))members.set(key,[]);

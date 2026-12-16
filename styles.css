@@ -373,7 +373,7 @@ textarea{resize:vertical;display:block;min-height:85px}
 .mini-row .link{flex:none}
 #historyView .mini-row{min-height:42px;margin-bottom:8px}
 .archive-controls,.rank-options{display:grid;gap:8px;grid-template-columns:repeat(4,minmax(0,1fr))}
-.archive-controls{grid-template-columns:minmax(14em,1.8fr) repeat(4,minmax(0,1fr));margin-top:16px}
+.archive-controls{grid-template-columns:minmax(14em,1.8fr) repeat(5,minmax(0,1fr));margin-top:16px}
 .archive-controls>*{width:100%}
 #evalHistoryList{justify-items:stretch;max-height:320px;overflow:auto}
 #evalHistoryList .mini-row{border-bottom:1px solid var(--line);margin:0;padding:5px 0}
@@ -459,3 +459,28 @@ textarea{resize:vertical;display:block;min-height:85px}
 .evaluation-concurrency :is(label,.tip){margin:0}
 .panel .evaluation-concurrency select{width:auto;min-width:126px}
 .evaluation-concurrency .tip{flex:1 1 220px}
+
+.mode-picker {margin:12px 0}
+.mode-picker .panel-title {min-height:30px;margin:0}
+.mode-picker .panel-title label {margin:0}
+.mode-picker .tip {margin:6px 0;font-size:12px}
+.mode-fields {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mode-picker input[type=checkbox] {width:auto;vertical-align:middle;accent-color:var(--accent)}
+.mode-picker details {padding:8px 0;color:var(--muted);border-bottom:1px solid var(--line)}
+.mode-picker summary {cursor:pointer;color:var(--accent);font-size:13px}
+.mode-picker .card-actions {margin-top:8px}
+.seat-row .team-seat {width:62px;flex:none;padding-inline:7px}
+.seat-row select {min-width:0}
+.objective-hud {display:flex;align-items:center;gap:16px;padding:7px 14px;font-size:13px;background:#101c26;white-space:nowrap;overflow:auto;max-width:100%;min-height:36px}
+.objective-hud strong {color:var(--accent)}
+#modeRanks {border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:15px}
+#modeRanks summary {cursor:pointer}
+#modeLeaders {max-height:16rem;overflow:auto}
+#modeLeaders div {display:flex;justify-content:space-between;gap:12px;padding:7px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+#modeLeaders b {flex:none;color:var(--accent)}
+.objective-hud>* {flex:none}
+.objective-hud span {min-width:5em}
+@media(max-width:600px){
+ #modeLeaders div {flex-direction:column;gap:2px}
+ .objective-hud {padding:6px 10px;gap:12px;font-size:12px}
+}

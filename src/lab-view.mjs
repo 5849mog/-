@@ -65,6 +65,7 @@ export function showInsights(bot,history,onClose){
   const games=[],maps=new Map();
   let wins=0,samples=0,duels=0,won=0,top=0,behind=0,turns=0,shots=0,hits=0,alive=0,detailed=0;
   for(const m of history.slice().reverse()){
+   if(m.competition)continue;
    const ids=m.seats.flatMap((s,i)=>identity(s)===key?[i]:[]);
    if(!ids.length||!m.rounds.length)continue;
    const rows=performanceRows(m.rounds);

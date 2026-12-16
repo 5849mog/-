@@ -15,7 +15,7 @@ export function* seatEvents(matches,seat,onlyRound=null){
      if(from!==seat&&to!==seat)continue;
      const self=from===to,dealt=from===seat&&!self,other=dealt?to:from;
      const label=self?'自伤':(dealt?'命中 ':'被 ')+seatName(m.seats,other)+(dealt?'':' 命中');
-     const result=hp[to]===0?(dealt?'对方出局':'出局'):(dealt?'对方':'自身')+'剩 '+hp[to]+' HP';
+     const result=r.game?'有效命中':hp[to]===0?(dealt?'对方出局':'出局'):(dealt?'对方':'自身')+'剩 '+hp[to]+' HP';
      yield {match:m,seat,tick:offset+t,seek:offset+Math.max(offset?1:0,t-90),dealt,
       time:(matches.length>1?'场 '+(game+1)+' · ':'')+'局 '+r.round+' · '+clock(t),
       text:label+(bounces?' · 反弹 '+bounces+' 次':'')+' · '+result};

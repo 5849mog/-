@@ -1,6 +1,7 @@
 import {$,option,download,seatName} from './ui.mjs';
 import {Playback,moments,clock} from './replay.mjs';
-import {renderArena,pickSeat} from './render.mjs';
+import {modeHud} from './mode-view.mjs';
+import {renderArena,pickSeat,seatColor} from './render.mjs';
 import {replayFile} from './storage.mjs';
 
 export function showReplay(match,{tick=0,seat=-1}={}){
@@ -55,10 +56,11 @@ export function showReplay(match,{tick=0,seat=-1}={}){
   }
   try{
    const a=player.seek(target,performance.now()+10);
+   modeHud($('replayHud'),a,seatColor);
    camera=renderArena(canvas,a,[],Number(follow.value),true);
    const t=a.tanks[Number(follow.value)];
    $('replayTime').textContent=clock(a.tick)+' / '+clock(match.ticks)+' · 第 '+a.round+' 局 · '+a.tick+' 帧'+
-    (t?' · '+t.hp+' HP · '+t.hits+' 命中':'')+(a.tick===match.ticks?' · 完赛校验通过':'');
+    (t?' · '+t.hp+' HP · '+t.hits+' 命中':'')+(a.tick===match.ticks?(match.partial?' · 已结算局校验通过':' · 完赛校验通过'):'');
    track.value=String(Math.round(target));
    if(a.tick===match.ticks&&to===null)pause();
    if(playing||a.tick!==Math.round(target))queue();

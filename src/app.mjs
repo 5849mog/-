@@ -9,6 +9,8 @@ import {$,element,button,option,seatName,download} from './ui.mjs';
 import {showReport} from './report.mjs';
 import {allocateSeats,planCounts,validAllocation} from './allocation.mjs';
 import {MatchHud,write} from './hud.mjs';
+import {modeSettings} from './mode-settings.mjs';
+import {modeName,resultText} from './modes.mjs';
 import {fitArena} from './spawns.mjs';
 import {MapEdits,flipMap,previewWalls,scaledMap,wallAt} from './map-tools.mjs';
 import {Arena,DT,EMPTY_ACTION,createMap,RULES} from './engine.mjs';
@@ -55,12 +57,13 @@ function applyControls(){
 }
 const defaults=Object.fromEntries(settingIds.map(id=>[id,$(id).value]));
 let playerCount,seats,mapKey,swapped,savedAllocation;
+const play=modeSettings({size:()=>playerCount,roster,apply:applyConfig,resize:setCount,error:msg=>toast(msg,true)});
 function loadSettings(){
  const saved=library.data.settings;
  savedAllocation=validAllocation(saved.allocation,library.data.algorithms)?saved.allocation:null;
  resetAssignment();
  const stored=Array.isArray(saved.seats)?saved.seats:[];
- playerCount=validSavedCount(saved)?saved.playerCount:2;
+ playerCount=validSavedCount(saved)?saved.playerCount:2;play.load(saved.modeBook);
  spawnOffset=Number.isInteger(saved.spawnOffset)&&saved.spawnOffset>=0?saved.spawnOffset%playerCount:0;
  seats=Array.from({length:Math.max(playerCount,stored.length)},(_,i)=>typeof stored[i]==='string'?stored[i]:defaultSeat(i));
  seatPage=0;
@@ -109,7 +112,7 @@ function mapInfo(key){
  const p=PRESETS.find(x=>x.id===key)||PRESETS[0];return {name:p.name,map:p,description:p.description};
 }
 function persistSettings(){
- attempt(()=>library.settings({playerCount,seats,mapKey,...(spawnOffset?{spawnOffset}:{}),...(savedAllocation?{allocation:savedAllocation}:{}),seed:$('seed').value,wins:$('wins').value,speed:$('speed').value,...Object.fromEntries(preferences.map(k=>[k,$(k).value])),roundTime:$('roundTime').value,batch:$('batch').value}),e=>toast(e.message,true));
+ attempt(()=>library.settings({modeBook:play.remember(),playerCount,seats,mapKey,...(spawnOffset?{spawnOffset}:{}),...(savedAllocation?{allocation:savedAllocation}:{}),seed:$('seed').value,wins:$('wins').value,speed:$('speed').value,...Object.fromEntries(preferences.map(k=>[k,$(k).value])),roundTime:$('roundTime').value,batch:$('batch').value}),e=>toast(e.message,true));
 }
 const available=k=>k==='human'||Object.hasOwn(botInfo,k)||library.data.algorithms.some(a=>'custom:'+a.id===k);
 const lineupPick=$('lineupPick');
@@ -121,7 +124,7 @@ function lineupDetails(){
  $('deleteLineup').disabled=!item;
  write($('lineupHint'),!item?'记录席位、地图、种子和比赛规则。加载时使用当前算法版本。':missing?
   '缺少方案引用的算法或地图，无法加载。可重新配置后同名保存。':
-  item.seats.length+' 席 · '+mapInfo(item.mapKey).name+' · 先胜 '+item.wins+' 局 · '+item.roundTime+' 秒 · 种子 '+item.seed);
+  (item.competition?modeName(item.competition)+' · ':'')+item.seats.length+' 席 · '+mapInfo(item.mapKey).name+' · 先胜 '+item.wins+' 局 · '+item.roundTime+' 秒 · 种子 '+item.seed);
 }
 function refreshLineups(selected=lineupPick.value){
  const rows=library.data.lineups??[];
@@ -136,7 +139,7 @@ $('saveLineup').onclick=()=>attempt(()=>{
  if(!name)throw new Error('请先给方案命名。');
  const rows=library.data.lineups??[];
  if(rows.some(r=>r.name===name)&&!confirm('更新同名对局方案「'+name+'」？'))return;
- const row={name,seats:seats.slice(0,playerCount),mapKey,seed:getSeed(),spawnOffset,
+ const row={name,...(play.config?{competition:play.config}:{}),seats:seats.slice(0,playerCount),mapKey,seed:getSeed(),spawnOffset,
   wins:Number($('wins').value),roundTime:Number($('roundTime').value),batch:$('batch').disabled?1:Number($('batch').value)};
  library.saveLineups([row,...rows.filter(r=>r.name!==name)]);
  refreshLineups(name);toast('已保存方案「'+name+'」');
@@ -144,7 +147,7 @@ $('saveLineup').onclick=()=>attempt(()=>{
 $('loadLineup').onclick=()=>attempt(()=>{
  const item=library.data.lineups?.find(x=>x.name===lineupPick.value);
  if(!item||$('loadLineup').disabled)return;
- playerCount=item.seats.length;seats=item.seats.slice();mapKey=item.mapKey;spawnOffset=item.spawnOffset;
+ play.restore(item.competition);playerCount=item.seats.length;seats=item.seats.slice();mapKey=item.mapKey;spawnOffset=item.spawnOffset;
  for(const k of ['seed','wins','roundTime','batch'])$(k).value=String(item[k]);
  seatPage=0;swapped=null;resetAssignment();applyConfig();
  toast('已加载「'+item.name+'」'+(running?'，下次开局生效':''));
@@ -170,7 +173,7 @@ function selected(button,active){
 }
 function updateSpeedAvailability(){const human=running?humanId>=0:seats.slice(0,playerCount).includes('human');for(const o of $('speed').options)if(['8','16','max'].includes(o.value))o.disabled=human;if(human&&['8','16','max'].includes($('speed').value))$('speed').value='1';}
 function refreshConfig(){
- validateSettings();
+ validateSettings();play.refresh();
  $('resetOffset').hidden=spawnOffset===0;
  write($('resetOffset'),'01 号从出生点 '+(spawnOffset+1)+' 开始 · 重置');
  $('playerCount').value=String(playerCount);
@@ -189,7 +192,7 @@ function refreshConfig(){
  const hasHuman=seats.slice(0,playerCount).includes('human');
  refreshAssignment();
  selected($('humanAI'),hasHuman);selected($('allAI'),!hasHuman);
- $('openEval').hidden=hasHuman;
+ $('openEval').hidden=hasHuman||playerCount<2;
  $('batch').disabled=hasHuman;$('batchField').hidden=hasHuman;rulesBrief();updateSpeedAvailability();
 }
 function renderSeats(){
@@ -197,7 +200,7 @@ function renderSeats(){
  for(let i=seatPage*pageSize;i<Math.min(playerCount,(seatPage+1)*pageSize);i++){
   const row=element('div','seat-row'),label=element('span','seat-number',String(i+1).padStart(2,'0'));label.style.color=seatColor(i);
   const select=element('select');select.setAttribute('aria-label','席位 '+(i+1)+' 控制器');select.append(option('human','人类玩家'),...Object.keys(botInfo).map(k=>option(k,botInfo[k].name)),...library.data.algorithms.map(a=>option('custom:'+a.id,(a.favorite?'★ ':'')+a.name)));select.value=seats[i];
-  select.onchange=()=>{if(select.value==='human')swapped={index:i,bot:seats[i]};seats[i]=select.value;if(select.value==='human')seats=seats.map((k,j)=>j!==i&&k==='human'?'bank':k);applyConfig();};row.append(label,select);$('seatControls').append(row);
+  select.onchange=()=>{if(select.value==='human')swapped={index:i,bot:seats[i]};seats[i]=select.value;if(select.value==='human')seats=seats.map((k,j)=>j!==i&&k==='human'?'bank':k);applyConfig();};row.append(label,select);play.seat(row,i);$('seatControls').append(row);
  }
 }
 $('seatPage').onchange=()=>{seatPage=Number($('seatPage').value);renderSeats();$('seatControls').scrollTop=0;};
@@ -312,8 +315,8 @@ document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>view(b.dataset
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>view(b.dataset.go));
 function setCount(n){
  const input=$('playerCount');
- if(!Number.isSafeInteger(n)||n<2||n>0xffffffff){
-  input.value=String(playerCount);toast('请填写至少为 2 且浏览器能表示的整数人数',true);return;
+ if(!Number.isSafeInteger(n)||n<(play.active==='survival'?1:2)||n>0xffffffff){
+  input.value=String(playerCount);toast('请填写至少为 '+$('playerCount').min+' 且浏览器能表示的整数人数',true);return;
  }
  if(n>256&&n>playerCount&&!confirm('将创建 '+n+' 个席位，可能使浏览器变慢或耗尽内存。继续吗？')){
   input.value=String(playerCount);return;
@@ -322,6 +325,18 @@ function setCount(n){
  playerCount=n;spawnOffset=0;seatPage=0;applyConfig();
 }
 $('countTabs').querySelectorAll('button').forEach(b=>b.onclick=()=>setCount(Number(b.dataset.count)));
+$('shuffleRelay').onclick=()=>{
+ const teams=new Map();
+ play.config.teams.forEach((team,i)=>{
+  if(!teams.has(team))teams.set(team,[]);
+  teams.get(team).push(i);
+ });
+ for(const ids of teams.values())for(let j=ids.length-1;j>0;j--){
+  const x=ids[j],y=ids[Math.floor(Math.random()*(j+1))];
+  [seats[x],seats[y]]=[seats[y],seats[x]];
+ }
+ swapped=null;applyConfig();
+};
 $('playerCount').onchange=()=>setCount(Number($('playerCount').value));
 $('playerCount').onkeydown=e=>{if(e.key==='Enter')e.target.blur();};
 $('allAI').onclick=()=>{
@@ -358,7 +373,14 @@ function rules(){return {roundsToWin:Number($('wins').value),roundTime:Number($(
 function previewIdle(){
  $('arenaSize').hidden=true;
  if(running)return;
- arena=new Arena({playerCount,spawnOffset,seed:getSeed(),map:selectedMap(),rules:rules()});
+ const warning=$('modeWarning');warning.hidden=true;
+ try{arena=new Arena({competition:play.config,playerCount,spawnOffset,seed:getSeed(),map:selectedMap(),rules:rules()});}
+ catch(e){
+  warning.hidden=false;warning.textContent=e.message;
+  $('start').disabled=true;
+  if(arena)return;
+  arena=new Arena({playerCount:Math.max(2,playerCount),seed:getSeed(),map:selectedMap(),rules:rules()});
+ }
  const base=mapInfo(mapKey).map;
  $('arenaSize').hidden=playerCount<=base.spawns.length;
  write($('arenaSize'),'自动补足 '+Math.max(0,playerCount-base.spawns.length)+' 个出生点 · 首局 '+arena.map.width+' × '+arena.map.height);
@@ -366,7 +388,7 @@ function previewIdle(){
  humanId=activeSeats.findIndex(s=>s.kind==='human');
  document.body.classList.toggle('spectator',humanId<0);
  outcome='';lastControllers=[];effects=[];follow=-1;camera=null;hud.reset();
- refresh();redraw();
+ refresh();$('start').disabled=!warning.hidden;redraw();
 }
 function addToRoster(key){let i=seats.slice(0,playerCount).findIndex(k=>k!=='human'&&!k.startsWith('custom:'));if(i<0)i=seats.slice(0,playerCount).findIndex(k=>k!=='human');if(i<0)i=playerCount-1;seats[i]=key;seatPage=Math.floor(i/pageSize);applyConfig();view('arenaView');toast('已加入席位 '+(i+1)+'，新对局生效');}
 function setMap(key){
@@ -639,7 +661,7 @@ function reuseConfig(h){
  let key=h.mapKey||PRESETS.find(p=>p.name===h.map)?.id||library.data.maps.find(m=>m.name===h.map)?.id;
  if(key&&!PRESETS.some(p=>p.id===key)&&!library.data.maps.some(m=>'custom:'+m.id===key)){const found=library.data.maps.find(m=>m.id===key);key=found?'custom:'+found.id:null;}
  if(!key){toast('原地图已不存在，无法完整复用。',true);return;}
- playerCount=h.seats.length;spawnOffset=h.spawnOffset??0;seats=h.seats.map(s=>s.key);seatPage=0;swapped=null;mapKey=key;
+ play.restore(h.competition);playerCount=h.seats.length;spawnOffset=h.spawnOffset??0;seats=h.seats.map(s=>s.key);seatPage=0;swapped=null;mapKey=key;
  if(h.seed!==null)$('seed').value=h.seed;
  if([...$('wins').options].some(o=>Number(o.value)===h.roundsToWin))$('wins').value=h.roundsToWin;
  if([...$('roundTime').options].some(o=>Number(o.value)===h.roundTime))$('roundTime').value=h.roundTime;
@@ -751,10 +773,19 @@ $('exportSeries').onclick=()=>{
 function launchMatch(seed){
  disposeControllers();clearInput();effects=[];matchRecorded=false;outcome='';lastControllers=[];hud.reset();
  activeSeats=series.config.seats;humanId=activeSeats.findIndex(s=>s.kind==='human');
- arena=new Arena({seed,playerCount:activeSeats.length,map:series.config.map,rules:series.config.rules,spawnOffset:series.nextSpawnOffset});
+ arena=new Arena({competition:series.config.competition,seed,playerCount:activeSeats.length,map:series.config.map,rules:series.config.rules,spawnOffset:series.nextSpawnOffset});
  recorder=new Recorder(arena);
- controllers=activeSeats.map((s,i)=>s.kind==='human'?null:new BotController(s.kind,s.source,msg=>{log((i+1)+'号 '+s.name+' 算法停止：'+msg);toast(s.name+'：'+msg,true);if(running)queueMicrotask(updateScore);}));
+ controllers=activeSeats.map(()=>null);syncControllers();
  gate=new DecisionGate(controllers);
+ beginSession(seed);
+}
+function syncControllers(){
+ for(const [i,s] of activeSeats.entries()){
+  if(controllers[i]||s.kind==='human'||arena.tanks[i].waiting)continue;
+  controllers[i]=new BotController(s.kind,s.source,msg=>{log((i+1)+'号 '+s.name+' 算法停止：'+msg);toast(s.name+'：'+msg,true);if(running)queueMicrotask(updateScore);});
+ }
+}
+function beginSession(seed){
  document.body.classList.toggle('spectator',humanId<0);running=true;paused=false;acc=0;roundDelay=0;last=performance.now();
  log('第 '+(series.completed+1)+' / '+series.total+' 场 · '+arena.map.name+' · 种子 '+seed);
  updateSpeedAvailability();if(humanId>=0)canvas.focus({preventScroll:true});
@@ -765,8 +796,8 @@ function start(){
  follow=-1;camera=null;
  const seed=getSeed();$('seed').value=seed;
  const total=$('batch').disabled?1:Number($('batch').value);
- series=new MatchSeries({seed,spawnOffset,mapKey,map:selectedMap(),seats:roster(),rules:rules()},total);savedMatches=0;
- persistSettings();launchMatch(seed);
+ series=new MatchSeries({competition:play.config,seed,spawnOffset,mapKey,map:selectedMap(),seats:roster(),rules:rules()},total);savedMatches=0;
+ persistSettings();attempt(()=>launchMatch(seed));
 }
 function endSession(title,info){
  running=false;paused=false;clearInput();
@@ -839,14 +870,17 @@ function tick(aiActions){
  const actions=activeSeats.map((s,i)=>arena.tanks[i].hp<=0?EMPTY_ACTION:s.kind==='human'?human():aiActions[i]||EMPTY_ACTION);
  recorder.capture(arena,actions);
  const events=arena.step(actions);
+ if(arena.competition?.mode==='relay'&&events.some(e=>e.type==='entry'))syncControllers();
  for(const e of events){
   if(e.type==='hit'){if(!fastMode()&&$('motion').value!=='quiet'&&!reducedMotion?.matches)effects.push({x:e.x,y:e.y,color:seatColor(e.id),life:.34});log((e.id+1)+'号被命中'+(e.owner===e.id?' · 反弹自伤':''));}
-  if(e.type==='elimination')log((e.id+1)+'号 '+activeSeats[e.id].name+' 淘汰');
+  if(e.type==='objective')log(e.text);
+  if(!arena.game&&e.type==='elimination')log((e.id+1)+'号 '+activeSeats[e.id].name+' 淘汰');
   if(e.type==='roundOver'||e.type==='matchOver'){
-   log(e.winner===null?'平局':seatName(activeSeats,e.winner)+' 赢得'+(e.type==='matchOver'?'比赛':'本局'));
+   log(resultText(arena.competition,e.winner,e.winner===null?'':seatName(activeSeats,e.winner)));
    const partial=series.captureRound(arena,controllers.flatMap((c,i)=>c?.failed?[i]:[]),controllers);
    if(e.type==='matchOver')saveCompletedMatch();
    else if(partial){
+    if(arena.game&&recorder.data)partial.replay={...recorder.data,changes:recorder.data.changes.slice()};
     storeReport(partial);
     if(series.total>1){
      if(!fastMode())renderSeries();
@@ -924,7 +958,7 @@ function storeReport(result){
 function finish(){
  saveCompletedMatch();
  if(!series.done){launchMatch(series.nextSeed);return;}
- endSession(series.total>1?'连战完成':arena.winner===null?'比赛平局':seatName(activeSeats,arena.winner)+' 获胜',
+ endSession(series.total>1?'连战完成':arena.competition?resultText(arena.competition,arena.winner,arena.winner===null?'':seatName(activeSeats,arena.winner)):arena.winner===null?'比赛平局':seatName(activeSeats,arena.winner)+' 获胜',
   series.total>1?series.completed+' 场 · 已保存 '+savedMatches+' 场':(arena.playerCount>8?arena.playerCount+' 方':arena.score.join(' : '))+' · 共 '+arena.round+' 局');
  if(savedMatches!==series.completed)toast('部分档案未保存，请手动导出评测结果',true);
 }
@@ -936,7 +970,7 @@ function loop(now){
  const maxSpeed=fastMode();
  if(running&&!paused){
   if(arena.status==='roundOver'||arena.status==='matchOver'){
-   roundDelay-=elapsed;if(roundDelay<=0){if(arena.status==='matchOver')finish();else{arena.nextRound();gate.reset();effects=[];log('第 '+arena.round+' 局开始');}acc=0;}
+   roundDelay-=elapsed;if(roundDelay<=0){if(arena.status==='matchOver')finish();else{arena.nextRound();if(arena.game)syncControllers();gate.reset();effects=[];log('第 '+arena.round+' 局开始');}acc=0;}
   }else if(controllers.every(c=>!c||c.ready||c.failed)){
    let speed=Number($('speed').value);if(!Number.isFinite(speed)||humanId>=0&&speed>4)speed=1;
    acc=maxSpeed?DT*240:Math.min(DT*24,acc+elapsed*speed);

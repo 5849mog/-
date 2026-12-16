@@ -1,3 +1,4 @@
+import {modeHud} from './mode-view.mjs';
 import {DT} from './engine.mjs';
 import {seatColor} from './render.mjs';
 
@@ -44,14 +45,16 @@ export class MatchHud {
    board.replaceChildren();stats.replaceChildren();
    for(const row of this.rows){board.append(row.card);stats.append(row.stats);}
   }
-  const seconds=Math.max(0,Math.ceil(arena.rules.roundTime-arena.roundTick*DT));
+  modeHud($('objectiveHud'),arena,seatColor);
+  const seconds=Math.max(0,Math.ceil(arena.rules.roundTime+(arena.game?.extra||0)-arena.roundTick*DT));
   write($('timer'),fast?'--:--':pad(Math.floor(seconds/60))+':'+pad(seconds%60));
   write($('round'),fast?'':'第 '+arena.round+' 局');
   write($('state'),state);
   write($('mapLabel'),arena.map.name);
   this.rows.forEach((row,i)=>{
    const t=arena.tanks[i],failed=controllers[i]?.failed;
-   const label=seats[i].name;
+   const label=t.waiting?'候补':t.respawn?'复活 '+Math.ceil((t.respawn-arena.roundTick)/60)+' 秒':seats[i].name;
+   if(row.side!==(t.team??i)){row.side=t.team??i;row.card.style.color=seatColor(row.side);}
    if(row.watch!==watch){
     row.watch=watch;row.card.disabled=!watch;
     row.card.onclick=watch?()=>watch(i):null;
@@ -62,7 +65,7 @@ export class MatchHud {
    const title=watch?label+' · 点击切换跟随':'';
    if(row.card.title!==title)row.card.title=title;
    write(row.name,failed?'算法异常':label);
-   write(row.points,fast?'–':arena.score[i]);
+   write(row.points,fast?'–':t.cargo?'◆'+t.cargo:arena.score[i]);
    const dead=!fast&&t.hp<=0;
    if(dead!==row.dead){row.dead=dead;row.card.classList.toggle('dead',dead);}
    if(!!failed!==row.failed){row.failed=!!failed;row.card.classList.toggle('failed',row.failed);}

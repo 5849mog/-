@@ -1,3 +1,4 @@
+import {validCompetition,validGame,validBook,won} from './modes.mjs';
 import {validLineups,mergeLineups} from './lineups.mjs';
 import {validEvaluation} from './evaluation.mjs';
 import {validVersions,versionOf,updatedVersion,switchVersion,credit} from './versions.mjs';
@@ -35,22 +36,24 @@ function mapRecord(input){
  return {id:clean(input.id,100)||uuid(),name:map.name,map,description:clean(input.description,500),favorite:input.favorite===true,created:timestamp(input.created),updated:timestamp(input.updated)};
 }
 // Older archives have neither field. Never turn unavailable stats into zeroes.
-function roundDetails(r,n){
+function roundDetails(r,n,c){
+ const special=c&&validGame(r,c,n);
+ if(c&&!special)return {};
  const {distance,impacts}=r;
  if(!Array.isArray(distance)||distance.length!==n||!distance.every(d=>Number.isFinite(d)&&d>=0))return {};
- if(!Array.isArray(impacts)||impacts.length>n*RULES.health)return {};
+ if(!Array.isArray(impacts)||impacts.length>n*(special?r.ticks:RULES.health))return {};
  const hits=Array(n).fill(0),damage=Array(n).fill(0);
  let last=0;
  for(const entry of impacts){
   if(!Array.isArray(entry)||entry.length!==4||!entry.every(Number.isInteger))return {};
   const [tick,from,to,bounces]=entry;
   if(tick<1||tick<last||tick>r.ticks||from<0||from>=n||to<0||to>=n||bounces<0||bounces>RULES.maxBounces)return {};
-  if(++damage[to]>RULES.health)return {};
+  if(++damage[to]>RULES.health&&!special)return {};
   if(from!==to)hits[from]++;
   last=tick;
  }
- if(!hits.every((v,i)=>v===r.hits?.[i]&&damage[i]+r.hp?.[i]===RULES.health))return {};
- const details={distance:[...distance],impacts:impacts.map(entry=>[...entry])};
+ if(!hits.every((v,i)=>v===r.hits?.[i]&&(special||damage[i]+r.hp?.[i]===RULES.health)))return {};
+ const details={...(special?{game:structuredClone(r.game)}:{}),distance:[...distance],impacts:impacts.map(entry=>[...entry])};
  const failed=r.failedSeats;
  if(Array.isArray(failed)&&failed.length<=n&&failed.every(i=>Number.isInteger(i)&&i>=0&&i<n))
   details.failedSeats=[...new Set(failed)];
@@ -60,11 +63,28 @@ function roundDetails(r,n){
  return details;
 }
 function validHistory(input){
- if(!input||!Array.isArray(input.seats)||input.seats.length<2||!Array.isArray(input.score)||input.score.length!==input.seats.length)return null;
+ if(!input||!Array.isArray(input.seats)||input.seats.length<(input.competition?.mode==='survival'?1:2)||!Array.isArray(input.score)||input.score.length!==input.seats.length)return null;
  const n=input.seats.length,validWinner=v=>Number.isInteger(v)&&v>=0&&v<n?v:null;
+ const c=input.competition;
+ if(c&&(!validCompetition(c,n)||input.evaluationId))return null;
  const vec=v=>Array.isArray(v)&&v.length===n?v.map(count):Array(n).fill(0);
- const rounds=Array.isArray(input.rounds)?input.rounds.slice(0,15).filter(r=>r&&typeof r==='object').map(r=>({round:count(r.round),seed:Number(r.seed)>>>0,winner:validWinner(r.winner),ticks:count(r.ticks),hp:vec(r.hp),shots:vec(r.shots),hits:vec(r.hits),kills:vec(r.kills),...roundDetails(r,n)})):[];
+ const rounds=Array.isArray(input.rounds)?input.rounds.slice(0,15).filter(r=>r&&typeof r==='object').map(r=>({round:count(r.round),seed:Number(r.seed)>>>0,winner:validWinner(r.winner),ticks:count(r.ticks),hp:vec(r.hp),shots:vec(r.shots),hits:vec(r.hits),kills:vec(r.kills),...roundDetails(r,n,c)})):[];
  const row={id:clean(input.id,100)||uuid(),date:timestamp(input.date),map:clean(input.map,60),mapKey:clean(input.mapKey,120),seed:input.seed===undefined||input.seed===null?null:Number(input.seed)>>>0,spawnOffset:count(input.spawnOffset)%n,roundTime:count(input.roundTime),roundsToWin:count(input.roundsToWin),ticks:count(input.ticks),rounds,winner:validWinner(input.winner),score:vec(input.score),seats:input.seats.map(s=>({key:clean(s?.key,120),name:clean(s?.name,60),...(Number.isSafeInteger(s?.revision)&&s.revision>0?{revision:s.revision}:{})}))};
+ if(c){
+  row.competition=structuredClone(c);
+  const scores=Array(n).fill(0);
+  if(!rounds.length||row.ticks!==rounds.reduce((v,r)=>v+r.ticks,0)||
+   ![1,3,5].includes(row.roundsToWin)||![30,60,95,150].includes(row.roundTime))return null;
+  for(const [i,r] of rounds.entries()){
+   if(!r.game||r.round!==i+1||!r.ticks||r.ticks>(row.roundTime+(c.target?10:0))*60||
+      r.hp.some(v=>v>RULES.health)||scores.some(v=>v>=row.roundsToWin))return null;
+   scores.forEach((_,j)=>{if(won(c,j,r.winner))scores[j]++;});
+  }
+  const high=Math.max(...scores),first=scores.indexOf(high);
+  const winner=high&&!scores.some((v,i)=>v===high&&!won(c,i,first))?first:null;
+  const done=high>=row.roundsToWin||rounds.length===RULES.maxRounds||row.roundsToWin===1||c.mode==='survival';
+  if(done===!!input.partial||row.winner!==(done?winner:null)||scores.some((v,i)=>v!==row.score[i]))return null;
+ }
  if(input.evaluationId){
   if(input.partial||rounds.length!==1||!rounds[0].impacts||!rounds[0].ticks||rounds[0].failedSeats?.length||
    row.roundsToWin!==1||row.ticks!==rounds[0].ticks||row.winner!==rounds[0].winner||
@@ -73,13 +93,14 @@ function validHistory(input){
  }
  if(input.partial===true){
   const score=Array(n).fill(0);
-  for(const r of rounds)if(r.winner!==null)score[r.winner]++;
+  for(const r of rounds)score.forEach((_,i)=>{if(won(c,i,r.winner))score[i]++;});
   if(row.winner!==null||!rounds.length||rounds.length>=RULES.maxRounds||
    !rounds.every((r,i)=>r.round===i+1&&r.ticks>0&&r.impacts)||
    !score.every((v,i)=>v===row.score[i]&&v<row.roundsToWin)||
    row.ticks!==rounds.reduce((t,r)=>t+r.ticks,0))return null;
   row.partial=true;
- }else if(input.replay&&validReplay({...row,replay:input.replay}))row.replay=structuredClone(input.replay);
+ }
+ if(input.replay&&validReplay({...row,replay:input.replay}))row.replay=structuredClone(input.replay);
  return row;
 }
 export function replayFile(match){
@@ -121,15 +142,15 @@ function sameData(a,b){
 }
 // Legacy settings sometimes omitted seats. Larger counts must be backed by
 // actual entries so importing a tiny JSON file cannot allocate a huge roster.
-export function validSavedCount({playerCount,seats}){
- return Number.isSafeInteger(playerCount)&&playerCount>=2&&
+export function validSavedCount({playerCount,seats,modeBook}){
+ return Number.isSafeInteger(playerCount)&&playerCount>=(modeBook?.active==='survival'?1:2)&&
   (playerCount<=5||(Array.isArray(seats)&&seats.length>=playerCount));
 }
 export function validateBackup(raw){
  if(raw?.version!==2||!raw.settings||typeof raw.settings!=='object'||Array.isArray(raw.settings))
   throw new Error('请使用 Ricochet Lab 导出的完整 JSON 备份');
  const settings=raw.settings;
- if(('playerCount' in settings&&!validSavedCount(settings))||
+ if(('modeBook' in settings&&!validBook(settings.modeBook))||('playerCount' in settings&&!validSavedCount(settings))||
     ('seats' in settings&&(!Array.isArray(settings.seats)||settings.seats.some(v=>typeof v!=='string')))||
     ('spawnOffset' in settings&&(!Number.isSafeInteger(settings.spawnOffset)||settings.spawnOffset<0||!validSavedCount(settings)||settings.spawnOffset>=settings.playerCount))||
     ('mapKey' in settings&&typeof settings.mapKey!=='string')||
@@ -214,7 +235,7 @@ export class Library {
   const {games=0,wins=0}=this.data.retired?.[key]??{};
   const stats={games,wins};
   for(const h of this.data.history){
-   if(h.partial)continue;
+   if(h.partial||h.competition)continue;
    for(const s of h.seats)if(s.key===key)stats.games++;
    if(h.seats[h.winner]?.key===key)stats.wins++;
   }
@@ -226,15 +247,15 @@ export class Library {
   // A checkpoint can only grow. A finished match is immutable and credited once.
   if(previous){
    if(!previous.partial||row.rounds.length<=previous.rounds.length)return;
-   if(!sameData(previous.seats,row.seats)||!sameData(previous.rounds,row.rounds.slice(0,previous.rounds.length))||
+   if(!sameData(previous.competition,row.competition)||!sameData(previous.seats,row.seats)||!sameData(previous.rounds,row.rounds.slice(0,previous.rounds.length))||
     ['seed','mapKey','spawnOffset','roundTime','roundsToWin'].some(k=>previous[k]!==row[k]))throw new Error('对局记录与已保存的小局不一致');
   }
-  const algorithms=row.partial?this.data.algorithms:this.data.algorithms.map(a=>credit(a,row.seats,row.winner));
+  const algorithms=row.partial||row.competition?this.data.algorithms:this.data.algorithms.map(a=>credit(a,row.seats,row.winner));
   const next={...this.data,algorithms};
   const candidates=[row,...this.data.history.filter(h=>h.id!==row.id)];
   const kept=splitArchive(candidates);
   const dropped=kept.length<candidates.length&&candidates.findLast(h=>!!h.evaluationId===!!row.evaluationId);
-  if(dropped&&!dropped.partial){
+  if(dropped&&!dropped.partial&&!dropped.competition){
    const retired=retiredStats(this.data.retired);
    dropped.seats.forEach(({key},i)=>{
     if(!Object.hasOwn(BOT_NAMES,key))return;

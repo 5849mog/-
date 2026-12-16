@@ -48,7 +48,7 @@ function risk(paths,mx,my,r){
 function steer(s,target,opponent,kind,visible){
  const self=s.self,map=s.map,r=s.rules.tankRadius,range=s.rules.tankSpeed*.1;
  // Distant objects cannot affect any local candidate. Cull once per decision.
- const near=opponents(s).filter(t=>dist(self,t)<=range+Math.max(70,2*r+.1));
+ const near=(s.allies?[...opponents(s),...s.allies.filter(t=>t.hp)]:opponents(s)).filter(t=>dist(self,t)<=range+Math.max(70,2*r+.1));
  const paths=hazards(s);
  const aggression=kind==='pursuit'?1.35:kind==='bank'?1.25:.9;
  const distance=dist(self,opponent),side=(self.id+s.round)%2?1:-1;
@@ -165,8 +165,63 @@ function aimBank(s,opponent,kind){
  }
  return best?{aim:best.aim,fire:true}:{aim:base,fire:false};
 }
+function destination(s,kind,enemy){
+ const {self,objective:o,map}=s;
+ if(!o)return null;
+ const nearest=(items,cost=p=>dist(self,p))=>items.reduce((v,p)=>!v||cost(p)<cost(v)?p:v,null);
+ if(o.dangers){
+  const safe=p=>o.dangers.every(d=>dist(p,d)>d.radius+12);
+  if(safe(self))return self;
+  const choices=[];
+  for(let j=0;j<24;j++){
+   const a=(j+self.id*3+(kind==='guard'?7:kind==='bank'?4:0))*Math.PI/12;
+   const p={x:self.x+Math.cos(a)*145,y:self.y+Math.sin(a)*145};
+   if(travelClear(map,self,p,s.rules.tankRadius))choices.push(p);
+  }
+  return nearest(choices,p=>-Math.min(...o.dangers.map(d=>dist(p,d)-d.radius)))??map.spawns[0];
+ }
+ if(o.ring){
+  const r=o.ring.next;
+  if(dist(self,r)>r.radius*.72||dist(self,o.ring)>o.ring.radius*.85)return r;
+ }
+ if(o.zones){
+  const open=o.zones.filter(z=>z.owner!==self.team||z.contested||z.claim!==null);
+  if(!open.length)return kind==='guard'?nearest(o.zones):null;
+  const order=[self,...s.allies].filter(t=>t.hp).sort((a,b)=>a.id-b.id);
+  if(order.length>1&&open.length>1)return open[order.indexOf(self)%open.length];
+  if(open.length>1){
+   const assigned=o.zones[self.id%o.zones.length];
+   if(open.includes(assigned))return assigned;
+  }
+  return nearest(open);
+ }
+ if(o.crown){
+  if(o.crown.holder===self.id)return enemy?retreatTarget(s,enemy):null;
+  if(s.allies.some(t=>t.id===o.crown.holder))return enemy??o.crown;
+  return o.crown;
+ }
+ if(o.resources){
+  const base=o.bases.find(b=>b.team===self.team);
+  const item=nearest(o.resources,p=>dist(self,p)/(kind==='bank'?Math.sqrt(p.value):1));
+  const threshold=kind==='guard'?1:kind==='bank'?o.config.capacity:Math.ceil(o.config.capacity/2);
+  if(self.cargo&&(self.cargo>=threshold||!item||s.timeLeft<8||dist(self,base)<dist(self,item)))return base;
+  return item;
+ }
+ return null;
+}
 function decide(s,kind){
- const opponent=targetFor(s,kind);if(!opponent)return {};
+ let opponent=targetFor(s,kind),goal;
+ if(s.objective){
+  const holder=s.objective.crown?.holder;
+  if(holder!=null)opponent=s.opponents.find(t=>t.hp&&t.id===holder)??opponent;
+  goal=destination(s,kind,opponent);
+ }
+ if(!opponent){
+  if(!goal)return {};
+  const p=routeWaypoint(s.map,s.self,goal,s.rules.tankRadius);
+  const [moveX,moveY]=steer(s,p,s.self,kind,false);
+  return {moveX,moveY};
+ }
  const {self,map,rules}=s;
  const future=predict(s,opponent,kind);
  const visible=lineClear(map,self.x,self.y,opponent.x,opponent.y,rules.bulletRadius);
@@ -177,8 +232,8 @@ function decide(s,kind){
  const sidestep=kind==='bank'&&visible&&distance<130&&opponent.cooldown<.12;
  const target=defend||regroup||sidestep?retreatTarget(s,opponent):
   kind==='pursuit'&&visible?future:opponent;
- const waypoint=routeWaypoint(map,self,target,rules.tankRadius);
- const [moveX,moveY]=steer(s,waypoint,opponent,kind,visible);
+ const waypoint=routeWaypoint(map,self,goal??target,rules.tankRadius);
+ const [moveX,moveY]=steer(s,waypoint,opponent,kind,visible&&!goal);
  const focus=visible&&!lineClear(map,self.x,self.y,future.x,future.y,rules.bulletRadius)?opponent:future;
  const aim=Math.atan2(focus.y-self.y,focus.x-self.x);
  const shot=kind==='pursuit'?{aim,fire:distance<=rules.bulletSpeed*rules.bulletLife&&visible}:aimBank(s,focus,kind);

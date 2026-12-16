@@ -1,3 +1,4 @@
+import {drawObjectives} from './mode-view.mjs';
 export const COLORS=['#57bdf7','#f3ae66','#7bdb9d','#d4a7f8','#f2db70'];
 // Keep the original colors and generate stable hex colors for additional seats.
 export function seatColor(i){
@@ -23,6 +24,7 @@ export function pickSeat(canvas,camera,tanks,event){
  const y=camera.y+(event.clientY-rect.top)*camera.h/rect.height;
  let best=Math.max(26,18*camera.w/rect.width),id=-1;
  for(const t of tanks){
+  if(t.waiting)continue;
   const d=Math.hypot(t.x-x,t.y-y);
   if(d<best){best=d;id=t.id;}
  }
@@ -54,11 +56,13 @@ export function renderArena(canvas,arena,effects,humanId=-1,follow=false){
   const bctx=bg.getContext('2d');bctx.setTransform(sx,0,0,sy,0,0);drawMap(bctx,map);cache={map,width,height,bg};backgrounds.set(canvas,cache);
  }
  ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(cache.bg,left*sx,top*sy,w*sx,h*sy,0,0,width,height);ctx.setTransform(sx*zoom,0,0,sy*zoom,-left*sx*zoom,-top*sy*zoom);
+ if(arena.game)drawObjectives(ctx,arena,seatColor,unit);
  // Omit overlapping numbers when a whole arena is scaled down on a small screen.
  const dense=tanks.length>5&&65/unit<7*String(tanks.length).length+4;
  for(const t of tanks){
   if(focus&&(t.x<left-45||t.x>left+w+45||t.y<top-45||t.y>top+h+45))continue;
-  const col=seatColor(t.id);ctx.save();ctx.translate(t.x,t.y);ctx.globalAlpha=t.hp>0?1:.22;ctx.rotate(t.heading);
+  if(t.waiting||t.respawn)continue;
+  const col=seatColor(t.team??t.id);ctx.save();ctx.translate(t.x,t.y);ctx.globalAlpha=t.hp>0?1:.22;ctx.rotate(t.heading);
   ctx.fillStyle='#0b151b';ctx.fillRect(-20,-17,40,10);ctx.fillRect(-20,7,40,10);ctx.fillStyle=col;ctx.fillRect(-15,-11,30,22);ctx.fillStyle='#121e27';ctx.fillRect(-12,-7,14,14);ctx.fillStyle=col;ctx.fillRect(7,-6,5,12);
   ctx.restore();ctx.save();ctx.translate(t.x,t.y);ctx.rotate(t.aim);ctx.globalAlpha=t.hp>0?1:.22;ctx.strokeStyle='#07131b';ctx.lineWidth=11;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(27,0);ctx.stroke();ctx.strokeStyle=col;ctx.lineWidth=7;ctx.stroke();ctx.fillStyle='#182b38';ctx.beginPath();ctx.arc(0,0,9,0,Math.PI*2);ctx.fill();ctx.strokeStyle=col;ctx.lineWidth=2;ctx.stroke();ctx.restore();
   if(t.hp>0&&(!dense||t.id===humanId)){
@@ -73,7 +77,7 @@ export function renderArena(canvas,arena,effects,humanId=-1,follow=false){
  }
  for(const b of bullets){
   if(focus&&(b.x<left-24||b.x>left+w+24||b.y<top-24||b.y>top+h+24))continue;
-  ctx.strokeStyle=seatColor(b.owner)+'77';ctx.lineWidth=Math.max(2,unit);ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(b.x-b.vx*.035,b.y-b.vy*.035);ctx.stroke();ctx.fillStyle=seatColor(b.owner);ctx.beginPath();ctx.arc(b.x,b.y,Math.max(3.5,1.6*unit),0,Math.PI*2);ctx.fill();}
+  ctx.strokeStyle=seatColor(tanks[b.owner]?.team??b.owner)+'77';ctx.lineWidth=Math.max(2,unit);ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(b.x-b.vx*.035,b.y-b.vy*.035);ctx.stroke();ctx.fillStyle=seatColor(tanks[b.owner]?.team??b.owner);ctx.beginPath();ctx.arc(b.x,b.y,Math.max(3.5,1.6*unit),0,Math.PI*2);ctx.fill();}
  const player=tanks[humanId];
  if((focus||tanks.length>5)&&player?.hp>0){
   ctx.beginPath();ctx.arc(player.x,player.y,Math.max(24,10*unit),0,Math.PI*2);

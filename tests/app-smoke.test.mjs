@@ -926,3 +926,83 @@ test('the evaluation dialog uses the selected parallel limit and persists the sp
  const other=new Library({getItem(){return this.v;},setItem(_,v){this.v=v;}});
  other.import(JSON.parse(db.export()));assert.deepEqual(other.data,db.data);
 });
+
+test('switch all nine modes in the real app, run AI games, inspect reports and replay from saved history',async()=>{
+ const {ids,scheduled,stored,nav}=harness(),by=id=>ids.get(id);
+ const change=(id,value)=>{by(id).value=String(value);by(id).onchange();};
+ await import('../src/app.mjs?allModes');
+ assert.equal(by('competition').children.length,10);
+ by('allAI').click();change('speed','max');change('playerCount',4);
+ const modes=['control','crown','team','zone','respawn','resource','domination','relay','survival'];
+ let now=performance.now();
+ for(const id of modes){
+  change('competition',id);
+  if(id==='survival')change('playerCount',1);
+  if(id==='control'||id==='resource'){
+   by('teamPlay').checked=true;by('teamPlay').onchange();change('target',4);
+   by('teams-even').click();assert.equal(by('seatControls').children[2].lastChild.value,1);
+  }
+  change('roundTime',30);
+  assert.equal(by('modeWarning').hidden,true);
+  assert.equal(by('objectiveHud').hidden,false);
+  by('start').click();
+  for(let k=0;k<4;k++){by('pause').click();by('pause').click();}
+  for(let j=0;j<1500&&by('start').disabled;j++)scheduled.shift()(now+=100);
+  assert.equal(by('start').disabled,false,id);
+  const h=JSON.parse(stored.get('ricochet-lab-v2')).history[0];
+  assert.equal(h.competition.mode,id);assert.ok(h.replay,id);
+  by('reviewMatch').click();assert.equal(by('report').open,true);
+  assert.equal(by('reportBars').children.length,h.seats.length);
+  assert.ok(!by('reportMetric').children.some(opt=>opt.value==='index'));
+  by('closeReport').click();
+ }
+ change('competition','control');assert.equal(Number(by('target').value),4);
+ change('competition','classic');assert.equal(by('objectiveHud').hidden,true);
+ assert.equal(by('playerCount').value,'2');
+ nav.find(n=>n.dataset.view==='historyView').click();change('historyGame','resource');
+ assert.equal(by('historyList').children.length,1);assert.equal(by('modeRanks').hidden,false);
+ assert.ok(by('modeLeaders').children.length>0);
+ const card=by('historyList').children[0];card.lastChild.children.find(b=>b.textContent==='回放').click();
+ assert.ok(by('replayDialog').open);
+ while(scheduled.length)scheduled.shift()(now+=100);
+ assert.equal(by('replayHud').hidden,false);
+});
+test('mixed teams and reserve workers start lazily and stop cleanly',async()=>{
+ const {ids,scheduled,stored}=harness(),by=id=>ids.get(id);
+ let created=0,disposed=0;
+ stored.set('ricochet-lab-v2',JSON.stringify({algorithms:[{id:'x',name:'X',source:'function decide(){return {}}'}],
+  settings:{playerCount:6,seats:['human',...Array(5).fill('custom:x')]}}));
+ globalThis.Worker=class{
+  constructor(){created++;}
+  postMessage(d){if(d.type==='init')this.onmessage({data:{type:'ready'}});
+   else this.onmessage({data:{type:'action',requestId:d.requestId,action:{moveY:.3}}});}
+  terminate(){disposed++;}
+ };
+ try{
+  await import('../src/app.mjs?mixedModes');
+  for(const [mode,count] of [['relay',1],['team',5],['relay',1]]){
+   by('competition').value=mode;by('competition').onchange();
+   const start=created;by('start').click();assert.equal(created-start,count);
+   let now=performance.now();
+   for(let j=0;j<12;j++){scheduled.shift()(now+=30);await Promise.resolve();}
+   by('stop').click();assert.equal(created,disposed);
+  }
+ }finally{delete globalThis.Worker;}
+});
+
+test('squad presets, relay shuffle and per-mode settings survive a reload',async()=>{
+ const h=harness(),by=id=>h.ids.get(id);
+ await import('../src/app.mjs?squadPreset');
+ const change=(id,value)=>{by(id).value=value;by(id).onchange();};
+ change('competition','relay');by('squad3').click();by('shuffleRelay').click();
+ assert.equal(by('seatControls').children.length,6);
+ by('teamRadio').checked=true;by('teamRadio').onchange();
+ change('competition','crown');change('target','21');
+ const reload=harness(),after=id=>reload.ids.get(id);
+ for(const [k,v] of h.stored)reload.stored.set(k,v);
+ await import('../src/app.mjs?squadReload');
+ assert.equal(after('competition').value,'crown');assert.equal(Number(after('target').value),21);
+ after('competition').value='relay';after('competition').onchange();
+ assert.equal(after('teamRadio').checked,true);
+ assert.deepEqual(after('seatControls').children.map(row=>Number(row.lastChild.value)),[1,2,1,2,1,2]);
+});

@@ -3,9 +3,9 @@ export const AI_PROMPT = `你正在为原创坦克 AI 竞技平台 Ricochet Lab 
 输出要求：将完整 JS 源代码放在一个 Markdown JavaScript 代码块中（使用 \`\`\`javascript 开始，以 \`\`\` 结束），便于一键复制。代码块之外不要输出任何解释、标题或其他文字；不要拆分成多个代码块，也不得省略代码。必须声明同步函数 function decide(state) { ... }。可定义顶层变量和辅助函数；每方在独立 Worker 中运行，决策函数不能使用 async、import/export 或外部依赖。所有存活的 AI 每 6 个 tick（模拟时间 0.1 秒）在同一个模拟时间点各决策一次，平台等齐动作后再推进引擎；单次耗时上限 150ms；尽量远低于此上限。状态变量跨回合保留，新比赛重置。不要访问网络、浏览器存储或全局通信。
 
 环境与坐标：
-- 至少 2 方自由混战，无固定人数上限，无队友。按 playerCount 和数组实际长度遍历，不要写死席位数。x 向右，y 向下，角度以弧度表示，0 向右，π/2 向下。
+- 经典模式至少 2 方自由混战，无固定人数上限，无队友。新模式可分队或单人生存。按 playerCount 和数组实际长度遍历，不要写死席位数。x 向右，y 向下，角度以弧度表示，0 向右，π/2 向下。
 - 60Hz 固定步进。地图会按参赛人数自动扩展并补足出生点。根据 state.map 的实际宽高动态适配，出生点按局轮换。墙体为轴对齐矩形。坦克用圆形碰撞，不能穿墙、穿过未淘汰坦克，炮塔和移动独立。
-- 每辆坦克初始 3 HP，半径 17，速度 152 单位/秒；弹丸半径 3、速度 345、开火冷却 0.48 秒，每方最多 6 个活动弹丸，寿命 6 秒，最多 7 次反弹。炮口距坦克中心 28 单位。弹丸撞墙或边界反射；未反弹时不伤自己，反弹后可自伤。消灭对手，每局最后存活者胜；默认限时 95 秒（可配置，以 state.rules.roundTime 为准）时独占最高 HP 者获胜，否则平局。每回合轮换出生点；先达到获胜局数者胜，最多 15 局。
+- 每辆坦克初始 3 HP，半径 17，速度 152 单位/秒；弹丸半径 3、速度 345、开火冷却 0.48 秒，每方最多 6 个活动弹丸，寿命 6 秒，最多 7 次反弹。炮口距坦克中心 28 单位。弹丸撞墙或边界反射；未反弹时不伤自己，反弹后可自伤。经典模式消灭对手，每局最后存活者胜；默认限时 95 秒（可配置，以 state.rules.roundTime 为准）时独占最高 HP 者获胜，否则平局。每回合轮换出生点；先达到获胜局数者胜，最多 15 局。
 - 所有参数以 state.rules 为准；不要硬编码地图尺寸或只考虑一个敌人。
 
 state 输入（独立快照）：
@@ -19,7 +19,16 @@ state 输入（独立快照）：
 Tank = {id,x,y,vx,vy,heading,aim,hp,cooldown,shots,hits,kills,radius,alive}
 Tank 的 vx、vy 是上一个模拟步完成碰撞处理后的实际速度分量，开局和淘汰后为 0。
 Bullet = {id,owner,x,y,vx,vy,bounces,life}
-opponents 含全部其他坦克（包括淘汰者），使用 hp>0/ alive 筛选。opponent 是最近的存活对手，兼容旧版算法。score 的下标与坦克 id 对应；bullet.owner 为发射者 id。速度单位是单位/秒，时间单位是秒。
+经典模式 opponents 含全部其他坦克（包括淘汰者），使用 hp>0/ alive 筛选。opponent 是最近的存活对手，兼容旧版算法。score 的下标与坦克 id 对应；bullet.owner 为发射者 id。速度单位是单位/秒，时间单位是秒。
+
+竞技模式扩展（apiVersion 仍为 2）：
+- state.mode 默认 classic。其他玩法另有 state.allies（队友）、state.objective（下文记作 o）。Tank 增加 team、shield（保护剩余 tick，开火解除）、respawn（复活 roundTick，0 表示无）、cargo。队友免伤，opponents 排除队友和候补。暂无对手时 opponent 可能是已出局者或 id=-1、hp=0 的占位，仍需执行目标。按 id 查找 tanks，不要假定下标。
+- o.config 包含 mode 以及适用的 target（目标分）、delay（复活秒数）、capacity（容量）、points（据点数）、radio。o.scores=[{team,score}] 是本局成绩，state.score 仍为各席胜局数。计分模式达到目标或到时高分胜，并列加时最多 10 秒，仍同分则平。o.overtime 为增加的秒数。位置均为地图坐标 x,y，下述时刻均为 roundTick。
+- control / domination 独占据点 120 tick 后每点每秒得 1 分，争夺或敌方占领中停分。o.zones=[{x,y,radius,owner,claim,progress,contested,holders}]，owner/claim 为队号或 null，progress 为 tick。
+- crown 靠近 o.crown={x,y,holder,idle} 拾取，holder 为席号或 null，持有每秒得 1 分，出局掉落。resource 靠近 o.resources=[{x,y,value}] 收集，到 o.bases=[{x,y,team}] 己方基地 43 单位内交付，出局掉落。两者拾取半径 29。respawn 每淘汰一个对手得 1 分。
+- zone 的 o.ring={x,y,radius,next:{x,y,radius},phase,shrinking}，圈外累计 120 tick 扣 1 HP，最后存活或限时生命最高胜。team 最后存活队或超时总 HP 最高队胜。relay 每队一人依次出场，超时含候补生命。o.lineups=[{team,active,waiting}] 仅公开当前席号与候补数，不提供候补算法或出场表。
+- survival 单人或合作，无对手，o.wave 为波次，o.dangers=[{x,y,radius,at}] 在 at 时圆内扣 1 HP，同帧只扣一次。全队坚持到限时至少一人存活即通关。
+- 开启 radio 时可在动作加 message 字符串，每次决策最多 32 个 UTF-16 单元，下一决策仅队友从 o.messages=[{from,text}] 收到。不提供其他算法源码、私有变量或动作。
 
 返回：{moveX, moveY, aim, fire}
 - moveX,moveY 各为 -1~1，向量长度超过 1 会归一化。

@@ -1,3 +1,4 @@
+import {statsByMode,labels,modeName,resultText,teamName} from './modes.mjs';
 import {timeline} from './timeline.mjs';
 import {indexText} from './rating.mjs';
 import {ratingPanel} from './rating-view.mjs';
@@ -11,6 +12,7 @@ import {csvRows} from './algorithm-source.mjs';
 import {performanceRows,algorithmRows,orderedSeats,decimal,percent,seconds,roundCsvRows,seriesCsvRows} from './performance.mjs';
 // Build charts only on demand. Opening a report never starts a second simulation.
 const metrics={
+ ...Object.fromEntries(Object.entries(labels).map(([k,name])=>[k,[name,'当前玩法的实测数据。'] ])),
  index:['综合指数','满分 100，同局平均 50。点击选手后展开综合指数，查看各项得分。',indexText],
  winRate:['胜局率','胜局数 ÷ 参赛席次，平局计入分母。',percent],
  accuracy:['命中率','命中对手次数 ÷ 射击次数。未开火显示 —。',percent],
@@ -38,7 +40,7 @@ export function showReport(matches,onClose){
  let match,round,rows,selected=0;
  const seatBars=[];
  const name=i=>grouped?rows[i].name:seatName(match.seats,i);
- const color=i=>seatColor(grouped?rows[i].members[0]:i);
+ const color=i=>seatColor(match.competition?.teams?.[i]??(grouped?rows[i].members[0]:i));
  function showPlayer(i){
   seatBars[selected].setAttribute('aria-pressed','false');
   selected=i;
@@ -62,11 +64,16 @@ export function showReport(matches,onClose){
    ['命中率',percent(p.accuracy)],['命中 / 射击',p.hits+' / '+p.shots],
    ['淘汰',p.kills],round?['剩余生命',p.hp+' HP']:['胜局',p.wins]
   ];
+  if(p.fields){
+   if(match.competition.teams)items.unshift(['队伍',teamName(match.competition,rounds[0].game.sides[i])]);
+   if(round&&match.competition.mode!=='survival')items.unshift(['本方成绩',decimal(round.game.scores[i])]);
+   items.unshift(...p.fields.filter(k=>k!=='alive'&&k!=='assists').map(k=>[labels[k],decimal(p[k])]));
+  }
   if(!grouped&&p.winRate!=null)items.push(['胜局率',percent(p.winRate)]);
   if(p.against){
    items.push(['直击 / 反弹',(p.hits-p.bank)+' / '+p.bank],['承伤 / 自伤',p.received+' / '+p.self],
     ['净伤害',p.net],['移动距离',decimal(p.distance)],['存活时间',seconds(p.alive)],['存活占比',percent(p.survival)]);
-   if(rows.length>2)items.push(['助攻',p.assists]);
+   if(rows.length>2||p.fields?.includes('assists'))items.push(['助攻',p.assists]);
    if(round)items.push(['首次命中',seconds(p.first)]);
   }
   if(grouped&&p.net!=null){
@@ -78,9 +85,9 @@ export function showReport(matches,onClose){
    const cell=element('div');cell.append(element('dt','',key),element('dd','',value));return cell;
   }));
   events.select(allGames?matches:[match],seat,round,!grouped&&!!p.against);
-  $('matchups').hidden=!p.against;
-  if(p.against)showOpponents();else $('opponents').replaceChildren();
-  write($('reportNote'),grouped?'每个席位每局计一次。均值按参赛席次计算，命中率按总命中和总射击计算。':p.against?'承伤包含自伤。净伤害 = 命中对手次数 − 承伤。时间按模拟时钟计算。':'旧档案仅显示当时记录的指标。');
+  $('matchups').hidden=!p.against||rows.length<2;
+  if(p.against&&rows.length>1)showOpponents();else $('opponents').replaceChildren();
+  write($('reportNote'),p.fields?'承伤只统计弹丸。纪录取最高，名次与剩余人数取平均。':grouped?'每个席位每局计一次。均值按参赛席次计算，命中率按总命中和总射击计算。':p.against?'承伤包含自伤。净伤害 = 命中对手次数 − 承伤。时间按模拟时钟计算。':'旧档案仅显示当时记录的指标。');
  }
  function showOpponents(){
   const outgoing=rows.map((_,j)=>rows[selected].against[j]??0);
@@ -92,7 +99,7 @@ export function showReport(matches,onClose){
   }
   for(const j of orderedSeats(column==='outgoing'?outgoing:incoming,direction)){
    if(j===selected)continue;
-   const tr=element('tr'),who=element('th','',name(j));who.style.color=seatColor(j);who.scope='row';
+   const tr=element('tr'),who=element('th','',name(j));who.style.color=color(j);who.scope='row';
    tr.append(who,element('td','',outgoing[j]),element('td','',incoming[j]));list.append(tr);
   }
   $('opponentList').scrollTop=0;
@@ -133,9 +140,9 @@ export function showReport(matches,onClose){
  function refreshRows(){
   rows=grouped?algorithmRows(match.seats,individual,rounds.length):individual;
   selected=grouped?rows.findIndex(r=>r.members.includes(seat)):seat;
-  const previous=metric.value,keys=Object.keys(metrics).filter(k=>Object.hasOwn(rows[0],k)&&(k!=='assists'||individual.length>2));
+  const previous=metric.value,keys=Object.keys(metrics).filter(k=>Object.hasOwn(rows[0],k)&&(k!=='points'||!!rows[0].fields)&&(k!=='assists'||individual.length>2));
   metric.replaceChildren(...keys.map(k=>option(k,metrics[k][0])));
-  metric.value=keys.includes(previous)?previous:'accuracy';
+  metric.value=keys.includes(previous)?previous:rows[0].fields?.[0]??'accuracy';
   if(previous!==metric.value)order.value='desc';
   order.options[2].textContent=grouped?'按出场':'按席位';
   chart();showPlayer(selected);
@@ -147,8 +154,8 @@ export function showReport(matches,onClose){
   if(rounds.length>1)for(const row of individual)row.winRate=100*row.wins/rounds.length;
   const result=round||match;
   write($('reportSummary'),allGames?match.map+' · '+matches.length+' 场'+(matches.some(m=>m.partial)?'（含未完赛）':'')+' · '+rounds.length+' 局':
-   match.map+' · '+seconds(result.ticks*DT)+' · '+
-   (result.partial?'未完赛':result.winner===null?'平局':seatName(match.seats,result.winner)+' 获胜')+(round||individual.length>8?'':' · '+match.score.join(' : ')));
+   modeName(match.competition)+' · '+match.map+' · '+seconds(result.ticks*DT)+' · '+
+   (result.partial?'未完赛':resultText(match.competition,result.winner,result.winner===null?'':seatName(match.seats,result.winner)))+(round||individual.length>8?'':' · '+match.score.join(' : ')));
   refreshRows();
  }
  function changeMatch(){
@@ -163,22 +170,22 @@ export function showReport(matches,onClose){
   scope.disabled=allGames;
   scope.replaceChildren(option('-1',allGames?'全部局次':(match.partial?'已结算':'整场')+' · '+match.rounds.length+' 局'));
   if(!allGames)match.rounds.forEach((r,i)=>scope.append(
-   option(String(i),'第 '+r.round+' 局 · '+(r.winner===null?'平局':(r.winner+1)+' 号胜'))));
+   option(String(i),'第 '+r.round+' 局 · '+(resultText(match.competition,r.winner,(r.winner+1)+' 号')))));
   scope.value='-1';changeRound();
  }
- mode.hidden=new Set(matches[0].seats.map(identity)).size===matches[0].seats.length;
+ mode.hidden=!!matches[0].competition||new Set(matches[0].seats.map(identity)).size===matches[0].seats.length;
  mode.value='seat';
  mode.onchange=()=>{grouped=mode.value==='algorithm';refreshRows();};
  game.hidden=matches.length===1;
  game.replaceChildren(...matches.map((m,i)=>option(String(i),'第 '+(i+1)+' 场'+(m.partial?'（未完赛）':'')+' · 种子 '+m.seed)));
  if(matches.length>1)game.append(option('all','汇总全部 '+matches.length+' 场'));
- game.value=String(matches.length-1);metric.value='accuracy';order.value='desc';
+ game.value=String(matches.length-1);metric.value=statsByMode[matches[0].competition?.mode]?.[0]??'accuracy';order.value='desc';
  game.onchange=changeMatch;scope.onchange=changeRound;order.onchange=chart;
  metric.onchange=()=>{
   if(metric.value==='index')order.value='desc';
-  else if(order.value!=='seat'&&['rank','average','p95'].includes(metric.value))order.value='asc';
+  else if(order.value!=='seat'&&['rank','place','average','p95'].includes(metric.value))order.value='asc';
   else if(order.value!=='seat'&&order.value==='asc'&&lastLower)order.value='desc';
-  lastLower=['rank','average','p95'].includes(metric.value);chart();
+  lastLower=['rank','place','average','p95'].includes(metric.value);chart();
  };
  $('roundCsv').onclick=()=>download(allGames?'ricochet-series.csv':'ricochet-rounds-'+(match.seed??'archive')+'.csv',
   csvRows(allGames?seriesCsvRows(matches):roundCsvRows(match)),'text/csv;charset=utf-8');

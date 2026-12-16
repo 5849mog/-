@@ -17,7 +17,7 @@ self.onmessage=({data})=>{
       const clamp=v=>Math.max(-1,Math.min(1,v));
       let x=finite(result.moveX)?clamp(result.moveX):0,y=finite(result.moveY)?clamp(result.moveY):0;
       const length=Math.hypot(x,y);if(length>1){x/=length;y/=length;}
-      self.postMessage({type:'action',requestId,action:{moveX:x,moveY:y,aim:finite(result.aim)?Math.atan2(Math.sin(result.aim),Math.cos(result.aim)):null,fire:result.fire===true}});
+      self.postMessage({type:'action',requestId,action:{moveX:x,moveY:y,aim:finite(result.aim)?Math.atan2(Math.sin(result.aim),Math.cos(result.aim)):null,fire:result.fire===true,...(typeof result.message==='string'?{message:result.message.slice(0,32)}:{})}});
     }
   }catch(error){self.postMessage({type:'error',requestId,message:String(error?.message||error).slice(0,300)});}
 };
