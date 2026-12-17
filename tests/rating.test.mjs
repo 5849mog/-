@@ -136,3 +136,55 @@ test('daily samples count unique completed rounds, even when a match is still op
  const rotated=score([h,{...h,spawnOffset:1,rounds:[rounds[0]]}]);
  assert.equal(rotated.samples,7);
 });
+
+function scoredGame(mode,scores,stats,sides=scores.map((_,i)=>i)){
+ const zero=scores.map(()=>0);
+ return {ticks:1800,round:1,seed:9,winner:0,hp:scores.map(()=>3),shots:zero,hits:zero,kills:zero,distance:zero,impacts:[],
+  game:{mode,sides,scores,stats:stats.map(s=>({alive:30,assists:0,...s}))}};
+}
+test('mode-aware deduplication, mixed score, setup changes and partial matches',()=>{
+ const r=scoredGame('control',[6,0],[{points:6,support:2},{points:0,support:0}]);
+ const base={seats,map:'X',seed:9,roundTime:30,rounds:[r],competition:{mode:'control',target:6,delay:3}};
+ const read=history=>historyRatings(history).get(identity(seats[0]));
+ const score=read([base]);
+ close(score.index,97.5);
+ assert.equal(score.samples,1);
+ const alt={...base,competition:{...base.competition,target:8}};
+ const other={...base,competition:{...base.competition,mode:'domination',points:3},rounds:[{...r,game:{...r.game,mode:'domination'}}]};
+ const old={seats,map:'X',seed:9,roundTime:30,rounds:[draw]};
+ const mixed=read([base,{...base,partial:true},alt,other,old,{...base,rounds:[{...r,failedSeats:[1]}]}]);
+ assert.equal(mixed.samples,4);assert.equal(mixed.ratingMode,'mixed');
+ close(mixed.index,(3*97.5+50)/4);
+ const [head,row]=roundCsvRows(base);
+ assert.equal(row[head.indexOf('个人积分')],6);
+ assert.equal(row[head.indexOf('综合指数')],97.5);
+ assert.equal(row[head.indexOf('据点贡献得分')],25);
+});
+test('uneven team results use every deployed seat, while delivery distinguishes teammates',()=>{
+ const r=scoredGame('resource',[4,1,4],[{delivered:4,lost:0},{delivered:1,lost:1},{delivered:0,lost:1}],[0,1,0]);
+ const rows=scoreRounds([r]);close(rows.reduce((v,s)=>v+s.index,0),150);
+ assert.deepEqual(rows[0].points.slice(0,2),rows[2].points.slice(0,2));
+ assert.ok(rows[0].index>rows[2].index&&rows[2].index>rows[1].index);
+ const roster=[...seats,{key:'c',name:'C'}];
+ const match=(teams)=>({seats:roster,map:'X',competition:{mode:'resource',teams},rounds:[{...r,game:{...r.game,sides:teams}}]});
+ const ratings=historyRatings([match([0,1,0]),match([1,0,1]),match([0,1,2])]);
+ assert.equal(ratings.get(identity(seats[0])).samples,2);
+});
+test('relay reserves receive neither a score nor a sample, across different deployment counts',()=>{
+ const r=scoredGame('relay',[4,0,4],[{entries:1},{entries:1},{entries:0}],[0,1,0]);
+ const roster=[...seats,{key:'c',name:'C'}];
+ const match={seats:roster,competition:{mode:'relay',teams:r.game.sides},rounds:[r]};
+ assert.deepEqual(scoreRounds([r])[2],{rated:0,index:null,points:null});
+ assert.equal(historyRatings([match]).has(identity(roster[2])),false);
+ const next=structuredClone(r);next.game.stats[2].entries=1;
+ assert.deepEqual(scoreRounds([r,next])[2],scoreRounds([next])[2]);
+});
+test('solo survival is rated against challenge progress, including when no opponent exists',()=>{
+ const solo=(alive,waves,hp)=>({...scoredGame('survival',[0],[{alive,waves}]),hp:[hp],ticks:alive*60,winner:hp?0:null});
+ const full=solo(150,15,3),short=solo(30,3,3),loss=solo(5,0,0);
+ const score=r=>scoreRounds([r])[0].index;
+ assert.equal(score(full),100);assert.ok(score(loss)<score(short)&&score(short)<score(full));
+ const h={seats:seats.slice(0,1),competition:{mode:'survival'},rounds:[full]};
+ assert.equal(historyRatings([h,h]).get(identity(seats[0])).samples,1);
+ assert.equal(roundPoints({...full,failedSeats:[0]}),null);
+});

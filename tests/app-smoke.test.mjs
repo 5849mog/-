@@ -953,13 +953,26 @@ test('switch all nine modes in the real app, run AI games, inspect reports and r
   assert.equal(h.competition.mode,id);assert.ok(h.replay,id);
   by('reviewMatch').click();assert.equal(by('report').open,true);
   assert.equal(by('reportBars').children.length,h.seats.length);
-  assert.ok(!by('reportMetric').children.some(opt=>opt.value==='index'));
+  assert.ok(by('reportMetric').children.some(opt=>opt.value==='index'));
+  assert.equal(by('reportMetric').value,'index');
+  assert.ok(by('playerIndex').children.length);
+  if(id==='control'||id==='crown'||id==='respawn'||id==='domination'){
+   change('reportMetric','objectivePoints');
+   assert.ok(by('reportBars').children.every(b=>Number.isFinite(Number(b.lastChild.textContent))));
+  }
   by('closeReport').click();
  }
  change('competition','control');assert.equal(Number(by('target').value),4);
  change('competition','classic');assert.equal(by('objectiveHud').hidden,true);
  assert.equal(by('playerCount').value,'2');
- nav.find(n=>n.dataset.view==='historyView').click();change('historyGame','resource');
+ nav.find(n=>n.dataset.view==='algorithmsView').click();
+ by('leaderboard').open=true;by('leaderboard').ontoggle();
+ assert.equal(by('rankingGame').children.length,11);
+ assert.ok(by('rankingList').children.length>=2);
+ change('rankingGame','survival');
+ assert.equal(by('rankingList').children.length,1);by('rankingList').children[0].click();
+ assert.equal(by('historyGame').value,'survival');assert.equal(by('historyList').children.length,1);
+ by('historyReset').click();change('historyGame','resource');
  assert.equal(by('historyList').children.length,1);assert.equal(by('modeRanks').hidden,false);
  assert.ok(by('modeLeaders').children.length>0);
  const card=by('historyList').children[0];card.lastChild.children.find(b=>b.textContent==='回放').click();

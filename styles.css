@@ -373,6 +373,7 @@ textarea{resize:vertical;display:block;min-height:85px}
 .mini-row .link{flex:none}
 #historyView .mini-row{min-height:42px;margin-bottom:8px}
 .archive-controls,.rank-options{display:grid;gap:8px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.rank-options{grid-template-columns:repeat(5,minmax(0,1fr))}
 .archive-controls{grid-template-columns:minmax(14em,1.8fr) repeat(5,minmax(0,1fr));margin-top:16px}
 .archive-controls>*{width:100%}
 #evalHistoryList{justify-items:stretch;max-height:320px;overflow:auto}

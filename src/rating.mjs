@@ -1,4 +1,4 @@
-// Ricochet Lab 综合指数 v1. Each complete round is centered at 50. A pair
+// Ricochet Lab 综合指数 v1. Competitive rounds center on 50. A pair
 // contributes exactly one unit between them, even with ties or a capped margin.
 import {identity,placements} from './analysis.mjs';
 import {RULES} from './engine.mjs';
@@ -40,8 +40,89 @@ function margins(values,span){
  }
  return out;
 }
+// The five column budgets stay compatible with classic reports. The meaning of
+// a column depends on the objective, including for historical v0.17 battles.
+const components={
+ control:[['据点贡献','个人分，差 5 分封顶。'],['占领贡献','有效占领时间，差 2 秒封顶。']],
+ crown:[['持冠时间','累计持冠时间，差 5 秒封顶。'],['连续持冠','最长一次持冠时间，差 5 秒封顶。']],
+ resource:[['资源交付','交付量，差 3 单位封顶。'],['运输损耗','丢失资源越少越好，差 3 单位封顶。']],
+ zone:[['安全区表现','圈外累计时间越短越好，差 2 秒封顶。'],['存活时间','存活时长占本局用时的比例。']],
+ team:[['净伤害','实际命中减弹丸承伤，差 6 点封顶。'],['淘汰贡献','淘汰加半数助攻，差 1 封顶。']],
+ respawn:[['净伤害','按全部生命计算实际命中减承伤，差 6 点封顶。'],['连续淘汰','最高连杀，差 2 次封顶。']],
+ relay:[['净伤害','个人实际命中减承伤，差 6 点封顶。'],['接力贡献','淘汰加半数助攻，差 1 封顶。']]
+};
+components.domination=components.control;
+const challenge=[
+ ['坚持时长','按存活秒数与 150 秒之比的平方根计分，最多 45 分。'],
+ ['合作通关','至少一人撑到限时，全员获得 15 分。'],
+ ['完成波次','每完成一波获得 25 / 15 分，最多 25 分。'],
+ ['剩余生命','个人剩余生命占初始生命的比例。'],
+ ['个人通关','本人存活至限时获得 5 分。']
+];
+export function criteriaFor(mode){
+ if(!mode||mode==='classic')return criteria;
+ const parts=mode==='survival'?challenge:mode==='mixed'?
+  ['比赛表现','胜负结果','核心贡献','辅助贡献','专项表现'].map(s=>[s,'各玩法按对应规则评分，再按去重样本平均。']):
+  [['阵营名次','按本方最终成绩比较，同队和并列各计一半。缩圈使用最终名次。'],
+   ['获胜表现','获胜方与其他方逐席比较，同队、同负或平局各计一半。'],
+   ...components[mode],['命中表现',criteria[4][2]]];
+ return parts.map(([name,hint],i)=>[name,criteria[i][1],hint]);
+}
+const weighted=values=>values.map((v,j)=>criteria[j][1]*clamp(v));
+
+// A tied group occupies the midpoint of its places, even for uneven teams.
+// Keep exact fractional scores, e.g. one tick of crown possession.
+function rankShares(values){
+ const order=values.map((_,i)=>i).sort((a,b)=>values[a]-values[b]),out=[];
+ for(let start=0;start<order.length;){
+  let end=start+1;
+  while(end<order.length&&values[order[end]]===values[order[start]])end++;
+  const share=(start+end-1)/(2*(order.length-1));
+  while(start<end)out[order[start++]]=share;
+ }
+ return out;
+}
+function objectivePoints(r){
+ const {mode,stats,sides,scores}=r.game,n=r.hp.length;
+ if(!Array.isArray(stats)||!Array.isArray(sides)||!Array.isArray(scores)||
+    [stats,sides,scores].some(v=>v.length!==n)||!n||!scores.every(Number.isFinite)||!stats.every(s=>s&&Number.isFinite(s.alive)))return null;
+ if(mode==='survival'){
+  if(!stats.every(s=>Number.isFinite(s.waves)))return null;
+  return stats.map((s,i)=>weighted([Math.sqrt(clamp(s.alive/150)),Number(r.winner!=null),s.waves/15,
+   r.hp[i]/RULES.health,Number(r.hp[i]>0)]));
+ }
+ if(!Object.hasOwn(components,mode))return null;
+ const ids=stats.flatMap((s,i)=>mode==='relay'&&!s.entries?[]:[i]);
+ if(new Set(ids.map(i=>sides[i])).size<2)return null;
+ const results=ids.map(i=>mode==='zone'?-stats[i].place:scores[i]);
+ if(!results.every(Number.isFinite))return null;
+ const rank=rankShares(results);
+ const win=margins(ids.map(i=>Number(r.winner!=null&&sides[i]===sides[r.winner])),1);
+ const received=Array(n).fill(0);
+ for(const [,,to] of r.impacts)received[to]++;
+ const net=()=>margins(ids.map(i=>r.hits[i]-received[i]),2*RULES.health);
+ const compare=(key,span)=>margins(ids.map(i=>stats[i][key]),Math.abs(span)).map(v=>span<0?1-v:v);
+ let primary,secondary;
+ switch(mode){
+  case 'control':case 'domination':primary=compare('points',5);secondary=compare('support',2);break;
+  case 'crown':primary=compare('held',5);secondary=compare('longest',5);break;
+  case 'resource':primary=compare('delivered',3);secondary=compare('lost',-3);break;
+  case 'zone':primary=compare('outside',-2);secondary=compare('alive',r.ticks/60);break;
+  case 'respawn':primary=net();secondary=compare('streak',2);break;
+  case 'relay':case 'team':
+   primary=net();secondary=margins(ids.map(i=>r.kills[i]+stats[i].assists*.5),1);break;
+ }
+ const shots=sum(r.shots),pooled=shots?sum(r.hits)/shots:0;
+ const accuracy=margins(ids.map(i=>(r.hits[i]+Math.max(0,3-r.shots[i])*pooled)/Math.max(3,r.shots[i])),1);
+ const result=Array(n).fill(null);
+ ids.forEach((i,j)=>{result[i]=weighted([rank[j],win[j],primary[j],secondary[j],accuracy[j]]);});
+ return result.every(p=>!p||p.every(Number.isFinite))?result:null;
+}
+
 export function roundPoints(r,places){
- if(r.game||!r.impacts||!r.distance||r.failedSeats?.length||!r.ticks||r.hp.length<2)return null;
+ if(!r.impacts||!r.distance||r.failedSeats?.length||!r.ticks)return null;
+ if(r.game)return objectivePoints(r);
+ if(r.hp.length<2)return null;
  const n=r.hp.length;
  places??=placements(r);
  const shots=sum(r.shots),pooled=shots?sum(r.hits)/shots:0;
@@ -57,14 +138,13 @@ export function roundPoints(r,places){
 export function scoreRounds(rounds,places){
  if(!rounds.length)return [];
  const totals=rounds[0].hp.map(emptyPoints);
- let valid=0;
+ const counts=totals.map(()=>0);
  rounds.forEach((r,k)=>{
   const points=roundPoints(r,places?.[k]);
   if(!points)return;
-  valid++;
-  points.forEach((p,i)=>addPoints(totals[i],p));
+  points.forEach((p,i)=>{if(p){addPoints(totals[i],p);counts[i]++;}});
  });
- return totals.map(p=>({...scoreFrom(p,valid),rated:valid}));
+ return totals.map((p,i)=>({...scoreFrom(p,counts[i]),rated:counts[i]}));
 }
 
 // Each distinct round setup is one sample. A higher match target must not
@@ -79,42 +159,52 @@ export function historyRatings(history){
  if(cache.has(history))return cache.get(history);
  const byKey=new Map();
  for(const h of history){
-  if(h.competition)continue;
+  const c=h.competition,mode=c?.mode??'classic';
   const keys=h.seats.map(identity),members=new Map();
   keys.forEach((key,i)=>{
    if(!members.has(key))members.set(key,[]);
    members.get(key).push(i);
   });
-  if(members.size<2)continue;
+  if(members.size<2&&mode!=='survival')continue;
   const map=h.mapKey||h.map;
-  const roster=JSON.stringify([map,h.roundTime,keys]);
+  // Renumbering teams without changing membership is the same matchup.
+  const numbers=new Map();
+  const teams=c?.teams?.map(id=>{
+   if(!numbers.has(id))numbers.set(id,numbers.size);
+   return numbers.get(id);
+  });
+  const roster=JSON.stringify([map,h.roundTime,keys,mode,teams,c?.target,c?.delay,c?.capacity,c?.points,!!c?.radio]);
   h.rounds.forEach((r,k)=>{
+   if((r.game?.mode??'classic')!==mode)return;
    const points=roundPoints(r);
    if(!points)return;
+   if(mode==='relay'&&new Set(keys.filter((_,i)=>points[i])).size<2)return;
    const offset=((h.spawnOffset??0)+(r.round||k+1)-1)%keys.length;
    const setup=JSON.stringify([roster,r.seed??h.seed,offset]);
    for(const [key,ids] of members){
+    const played=ids.filter(i=>points[i]);
+    if(!played.length)continue;
     if(!byKey.has(key))byKey.set(key,new Map());
     const setups=byKey.get(key);
-    if(!setups.has(setup))setups.set(setup,{map,points:emptyPoints(),count:0});
+    if(!setups.has(setup))setups.set(setup,{map,mode,points:emptyPoints(),count:0});
     const entry=setups.get(setup);
-    for(const i of ids)addPoints(entry.points,points[i]);
-    entry.count+=ids.length;
+    for(const i of played)for(let j=0;j<criteria.length;j++)entry.points[j]+=points[i][j]/played.length;
+    entry.count++;
    }
   });
  }
  const result=new Map();
  for(const [key,setups] of byKey){
-  const totals=emptyPoints(),maps=new Set();
+  const totals=emptyPoints(),maps=new Set(),modes=new Set();
   let low=100,high=0;
   for(const entry of setups.values()){
    const s=scoreFrom(entry.points,entry.count);
-   addPoints(totals,s.points);maps.add(entry.map);
+   addPoints(totals,s.points);maps.add(entry.map);modes.add(entry.mode);
    low=Math.min(low,s.index);high=Math.max(high,s.index);
   }
   const score=scoreFrom(totals,setups.size);
   const swing=setups.size>1?Math.max(high-score.index,score.index-low)/(setups.size-1):null;
-  result.set(key,{...score,samples:setups.size,maps:maps.size,swing});
+  result.set(key,{...score,ratingMode:modes.size===1?[...modes][0]:'mixed',samples:setups.size,maps:maps.size,swing});
  }
  cache.set(history,result);
  return result;

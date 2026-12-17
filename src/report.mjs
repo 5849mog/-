@@ -1,4 +1,4 @@
-import {statsByMode,labels,modeName,resultText,teamName} from './modes.mjs';
+import {labels,modeName,resultText,teamName} from './modes.mjs';
 import {timeline} from './timeline.mjs';
 import {indexText} from './rating.mjs';
 import {ratingPanel} from './rating-view.mjs';
@@ -13,7 +13,7 @@ import {performanceRows,algorithmRows,orderedSeats,decimal,percent,seconds,round
 // Build charts only on demand. Opening a report never starts a second simulation.
 const metrics={
  ...Object.fromEntries(Object.entries(labels).map(([k,name])=>[k,[name,'当前玩法的实测数据。'] ])),
- index:['综合指数','满分 100，同局平均 50。点击选手后展开综合指数，查看各项得分。',indexText],
+ index:['综合指数','满分 100。对抗局已登场席位平均 50 分，生存按挑战表现计分。点击选手后展开综合指数，查看各项得分。',indexText],
  winRate:['胜局率','胜局数 ÷ 参赛席次，平局计入分母。',percent],
  accuracy:['命中率','命中对手次数 ÷ 射击次数。未开火显示 —。',percent],
  hits:['命中次数','只计对手实际扣血的次数。'],
@@ -125,7 +125,7 @@ export function showReport(matches,onClose){
    track.append(fill);
    const label=element('span','bar-label',name(i));label.title=name(i);
    const detail=grouped?p.members.length+' 席'+(p.failed?' · 异常 '+p.failed:''):
-    p.failed?'算法异常':round?p.hp+' HP':p.wins+' 胜局';
+    p.failed?'算法异常':p.entries===0?'未登场':round?p.hp+' HP':p.wins+' 胜局';
    const sub=element('small','',detail);
    if(p.failed)sub.className='error';
    label.append(sub);
@@ -140,9 +140,9 @@ export function showReport(matches,onClose){
  function refreshRows(){
   rows=grouped?algorithmRows(match.seats,individual,rounds.length):individual;
   selected=grouped?rows.findIndex(r=>r.members.includes(seat)):seat;
-  const previous=metric.value,keys=Object.keys(metrics).filter(k=>Object.hasOwn(rows[0],k)&&(k!=='points'||!!rows[0].fields)&&(k!=='assists'||individual.length>2));
+  const previous=metric.value,keys=Object.keys(metrics).filter(k=>Object.hasOwn(rows[0],k)&&k!=='points'&&(k!=='assists'||individual.length>2));
   metric.replaceChildren(...keys.map(k=>option(k,metrics[k][0])));
-  metric.value=keys.includes(previous)?previous:rows[0].fields?.[0]??'accuracy';
+  metric.value=keys.includes(previous)?previous:rows[0].fields?'index':'accuracy';
   if(previous!==metric.value)order.value='desc';
   order.options[2].textContent=grouped?'按出场':'按席位';
   chart();showPlayer(selected);
@@ -179,7 +179,7 @@ export function showReport(matches,onClose){
  game.hidden=matches.length===1;
  game.replaceChildren(...matches.map((m,i)=>option(String(i),'第 '+(i+1)+' 场'+(m.partial?'（未完赛）':'')+' · 种子 '+m.seed)));
  if(matches.length>1)game.append(option('all','汇总全部 '+matches.length+' 场'));
- game.value=String(matches.length-1);metric.value=statsByMode[matches[0].competition?.mode]?.[0]??'accuracy';order.value='desc';
+ game.value=String(matches.length-1);metric.value=matches[0].competition?'index':'accuracy';order.value='desc';
  game.onchange=changeMatch;scope.onchange=changeRound;order.onchange=chart;
  metric.onchange=()=>{
   if(metric.value==='index')order.value='desc';

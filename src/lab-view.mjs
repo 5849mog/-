@@ -83,16 +83,16 @@ export function showInsights(bot,history,onClose){
    samples+=size;wins+=score;map.games+=size;map.wins+=score;maps.set(m.map,map);
    games.push({rate:100*score/size,date:m.date,map:m.map});
   }
-  if(!samples){body.append(note('当前版本还没有带逐局数据的比赛档案。'));return;}
   const score=historyRatings(history).get(key);
   if(score){
    const swing=score.swing==null?'再完成一个不同的小局，就能查看单局对指数的影响。':
     '去掉任一去重样本，指数最多变化 '+indexText(score.swing)+' 分。';
    body.append(ratingPanel(score,sampleLabel(score),
-    '每个有效小局结算后即计分，未完赛也保留。相同局面先取均值，同版本多席合并，纯镜像不计。满 '+RATING_MIN_ROUNDS+' 个不同小局后取消暂定。'),
+    '每个有效小局结算后即计分，未完赛也保留。相同局面先取均值，同版本多席合并，对抗局纯镜像不计。满 '+RATING_MIN_ROUNDS+' 个不同小局后取消暂定。'),
     note('覆盖 '+score.maps+' 张地图。'+swing+(score.maps===1?' 目前只反映这张地图的表现。':'')));
-  }else body.append(note('综合指数暂无有效样本。请用不同算法打完至少一个有效小局。'));
-  body.append(note(games.length+' 份战报 · '+samples+' 席次 · 单挑 '+won+' / '+duels+'（'+ratio(won,duels)+'） · 逆转 '+turns+' / '+behind+'（'+ratio(turns,behind)+'）'));
+  }else body.append(note('综合指数暂无有效样本。'));
+  if(!samples){if(!score)body.append(note('当前版本还没有带逐局数据的比赛档案。'));return;}
+  body.append(note('经典歼灭 · '+games.length+' 份战报 · '+samples+' 席次 · 单挑 '+won+' / '+duels+'（'+ratio(won,duels)+'） · 逆转 '+turns+' / '+behind+'（'+ratio(turns,behind)+'）'));
   drawRadar(body,[['胜局',100*wins/samples],['命中',shots?100*hits/shots:null],['存活',detailed?alive/detailed:null],['前25%',detailed?top/detailed:null],['单挑',duels?100*won/duels:null]]);
   const trend=element('div','trend'),recent=games.slice(-24);
   const line=element('canvas');

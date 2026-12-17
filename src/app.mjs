@@ -445,7 +445,8 @@ function renderAlgorithms(){
   const stats=element('div','card-stats');stats.append(element('span','',a.games+' 次完赛'),element('span','',a.games?Math.round(a.wins/a.games*100)+'% 整场胜率':'暂无整场胜率'));
   const score=a.rating;
   const badge=element('strong','index-badge','综合指数 '+indexText(score?.index)+(score?' · '+sampleLabel(score):''));
-  badge.title=score?'日常与标准评测 · '+score.samples+' 个去重有效小局 · '+score.maps+' 张地图。详见战绩趋势。':'暂无有效战报';
+  stats.title='完赛次数与整场胜率仅统计经典歼灭，综合指数覆盖全部玩法。';
+  badge.title=score?'全部玩法 · 日常与标准评测 · '+score.samples+' 个去重有效小局 · '+score.maps+' 张地图。详见战绩趋势。':'暂无有效战报';
   stats.append(badge);
   const tags=element('p','',[(a.custom?a.author||'自主算法':'参考算法'),a.tags].filter(Boolean).join(' · '));
   const actions=element('div','card-actions');

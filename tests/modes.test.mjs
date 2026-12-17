@@ -43,17 +43,26 @@ for(const mode of Object.keys(modes).slice(1))test(mode+' · full game, scoring,
  const saved=db.recordMatch(h);
  assert.ok(saved?.replay);
  assert.deepEqual(saved.rounds,h.rounds);
- assert.equal(historyRatings([saved]).size,0);
- assert.equal(roundPoints(saved.rounds[0]),null);
+ const rated=historyRatings([saved]);
+ assert.ok(rated.size>0);
+ const parts=roundPoints(saved.rounds[0]).filter(Boolean);
+ assert.ok(parts.length>0&&parts.every(p=>p.length===5));
+ if(mode!=='survival')assert.ok(Math.abs(parts.flat().reduce((a,b)=>a+b,0)/parts.length-50)<1e-8);
  assert.equal(filterHistory([saved],{game:'classic'}).length,0);
  const rows=performanceRows(saved.rounds);
- assert.ok(rows.every(p=>!Object.hasOwn(p,'index')&&statsByMode[mode].every(k=>Number.isFinite(p[k]))));
+ assert.ok(rows.every(p=>statsByMode[mode].every(k=>Number.isFinite(p[k==='points'?'objectivePoints':k]))));
+ rows.forEach((p,i)=>{
+  if(p.entries===0){assert.equal(p.index,null);assert.equal(p.rated,0);return;}
+  assert.ok(Number.isFinite(p.index)&&p.index>=0&&p.index<=100);
+  assert.equal(p.rated,1);assert.ok(p.points.every((v,j)=>Math.abs(v-roundPoints(saved.rounds[0])[i][j])<1e-8));
+ });
  assert.ok(modeRanking([saved],mode).length);
  assert.equal(rows.reduce((n,p)=>n+p.received,0),h.rounds[0].impacts.length);
  assert.ok(rows.every((p,i)=>p.alive===h.rounds[0].game.stats[i].alive&&p.net===p.hits-p.received));
  const csv=roundCsvRows(saved);assert.ok(csv.every(row=>row.length===csv[0].length));
  assert.equal(db.recordMatch(h),undefined);
  const fresh=library();fresh.import(JSON.parse(db.export()));
+ assert.deepEqual(historyRatings(fresh.data.history),rated);
  assert.deepEqual(fresh.data,db.data);
  const player=new Playback(readReplay(JSON.parse(replayFile(fresh.data.history[0]))));
  assert.ok(moments(saved).length>=2);

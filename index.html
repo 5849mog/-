@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0c1016"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.17.0"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0c1016"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.17.1"></head>
 <body>
 <header class="top">
   <div class="brand"><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="currentColor" rx="10"/><path d="m7 26 8-16 10 0-4 8h-8l9 8" fill="none" stroke="#0c1719" stroke-width="3.8" stroke-linejoin="round"/><circle cx="27" cy="26" r="2.5" fill="#0c1719"/></svg>Ricochet Lab</div>
@@ -126,15 +126,16 @@
   <div class="section-header"><h1>算法库</h1><button id="newAlgorithm" class="primary">＋ 新建算法</button></div>
   <section class="panel guidance"><button id="copyPrompt" class="primary">复制 AI 开发规范</button><details><summary>查看规范</summary><pre id="promptText"></pre></details></section>
   <details class="fold" id="leaderboard">
-   <summary>经典综合指数榜</summary>
+   <summary>综合指数榜</summary>
    <div class="rank-options">
+    <select id="rankingGame" aria-label="榜单竞技模式"><option value="all">全部玩法</option></select>
     <select id="rankingMode" aria-label="榜单对局类型"><option value="all">全部类型</option><option value="duel">仅单挑</option><option value="melee">仅混战</option></select>
     <select id="rankingSource" aria-label="榜单战报来源"><option value="all">全部来源</option><option value="daily">仅日常</option><option value="evaluation">仅标准评测</option></select>
     <select id="rankingMap" aria-label="榜单地图"><option value="">全部地图</option></select>
     <select id="rankingMin" aria-label="榜单最低样本"><option value="1">至少 1 局</option><option value="6">至少 6 局</option><option value="12">至少 12 局</option><option value="30">至少 30 局</option></select>
    </div>
    <div id="rankingList"></div>
-   <div class="mini-row"><span>基于留存战报的去重小局，按版本排名。点选可查看相关战报。各方的对手可能不同。</span><button id="exportRanking" class="link">导出榜单</button></div>
+   <div class="mini-row"><span>各玩法按目标评分，按版本汇总去重小局。点选可查看相关战报。各方的对手可能不同。</span><button id="exportRanking" class="link">导出榜单</button></div>
   </details>
   <div class="library-controls"><input id="algorithmSearch" type="search" placeholder="搜索算法、作者、标签…" aria-label="搜索算法"><select id="algorithmFilter" aria-label="筛选算法"><option value="all">全部算法</option><option value="favorite">收藏</option><option value="custom">自定义</option></select><select id="algorithmSort" aria-label="算法排序"><option value="recent">最近更新</option><option value="index">综合指数</option><option value="winrate">胜率</option><option value="games">参赛次数</option><option value="name">名称</option></select></div>
   <div id="algorithmList" class="library-list"></div>
@@ -315,7 +316,7 @@
  <div class="panel-title"><h2 id="insightTitle">战绩趋势</h2><button id="closeInsight">关闭</button></div>
  <select id="insightVersion" aria-label="统计版本"></select><div id="insightBody"></div>
 </dialog>
-<footer>Ricochet Lab　·　v0.17.0　·　数据保存在本机浏览器</footer>
+<footer>Ricochet Lab　·　v0.17.1　·　数据保存在本机浏览器</footer>
 <dialog class="panel studio" id="startupError" aria-labelledby="startupTitle">
   <h2 id="startupTitle">未能启动竞技场</h2>
   <p class="tip" id="startupHelp"></p>
@@ -325,51 +326,51 @@
 <script type="importmap">
 {
   "imports": {
-    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.17.0",
-    "./src/allocation.mjs": "./src/allocation.mjs?v=0.17.0",
-    "./src/analysis.mjs": "./src/analysis.mjs?v=0.17.0",
-    "./src/app.mjs": "./src/app.mjs?v=0.17.0",
-    "./src/archive.mjs": "./src/archive.mjs?v=0.17.0",
-    "./src/bots.mjs": "./src/bots.mjs?v=0.17.0",
-    "./src/code-editor.mjs": "./src/code-editor.mjs?v=0.17.0",
-    "./src/controller.mjs": "./src/controller.mjs?v=0.17.0",
-    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.17.0",
-    "./src/engine.mjs": "./src/engine.mjs?v=0.17.0",
-    "./src/evaluation-pool.mjs": "./src/evaluation-pool.mjs?v=0.17.0",
-    "./src/evaluation-trial.mjs": "./src/evaluation-trial.mjs?v=0.17.0",
-    "./src/evaluation-worker.mjs": "./src/evaluation-worker.mjs?v=0.17.0",
-    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.17.0",
-    "./src/hud.mjs": "./src/hud.mjs?v=0.17.0",
-    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.17.0",
-    "./src/leaderboard.mjs": "./src/leaderboard.mjs?v=0.17.0",
-    "./src/lineups.mjs": "./src/lineups.mjs?v=0.17.0",
-    "./src/map-tools.mjs": "./src/map-tools.mjs?v=0.17.0",
-    "./src/maps.mjs": "./src/maps.mjs?v=0.17.0",
-    "./src/mode-settings.mjs": "./src/mode-settings.mjs?v=0.17.0",
-    "./src/mode-view.mjs": "./src/mode-view.mjs?v=0.17.0",
-    "./src/modes.mjs": "./src/modes.mjs?v=0.17.0",
-    "./src/navigation.mjs": "./src/navigation.mjs?v=0.17.0",
-    "./src/objectives.mjs": "./src/objectives.mjs?v=0.17.0",
-    "./src/performance.mjs": "./src/performance.mjs?v=0.17.0",
-    "./src/prompt.mjs": "./src/prompt.mjs?v=0.17.0",
-    "./src/rating-view.mjs": "./src/rating-view.mjs?v=0.17.0",
-    "./src/rating.mjs": "./src/rating.mjs?v=0.17.0",
-    "./src/render.mjs": "./src/render.mjs?v=0.17.0",
-    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.17.0",
-    "./src/replay.mjs": "./src/replay.mjs?v=0.17.0",
-    "./src/report.mjs": "./src/report.mjs?v=0.17.0",
-    "./src/series.mjs": "./src/series.mjs?v=0.17.0",
-    "./src/simulate.mjs": "./src/simulate.mjs?v=0.17.0",
-    "./src/spawns.mjs": "./src/spawns.mjs?v=0.17.0",
-    "./src/storage.mjs": "./src/storage.mjs?v=0.17.0",
-    "./src/timeline.mjs": "./src/timeline.mjs?v=0.17.0",
-    "./src/ui.mjs": "./src/ui.mjs?v=0.17.0",
-    "./src/versions.mjs": "./src/versions.mjs?v=0.17.0"
+    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.17.1",
+    "./src/allocation.mjs": "./src/allocation.mjs?v=0.17.1",
+    "./src/analysis.mjs": "./src/analysis.mjs?v=0.17.1",
+    "./src/app.mjs": "./src/app.mjs?v=0.17.1",
+    "./src/archive.mjs": "./src/archive.mjs?v=0.17.1",
+    "./src/bots.mjs": "./src/bots.mjs?v=0.17.1",
+    "./src/code-editor.mjs": "./src/code-editor.mjs?v=0.17.1",
+    "./src/controller.mjs": "./src/controller.mjs?v=0.17.1",
+    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.17.1",
+    "./src/engine.mjs": "./src/engine.mjs?v=0.17.1",
+    "./src/evaluation-pool.mjs": "./src/evaluation-pool.mjs?v=0.17.1",
+    "./src/evaluation-trial.mjs": "./src/evaluation-trial.mjs?v=0.17.1",
+    "./src/evaluation-worker.mjs": "./src/evaluation-worker.mjs?v=0.17.1",
+    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.17.1",
+    "./src/hud.mjs": "./src/hud.mjs?v=0.17.1",
+    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.17.1",
+    "./src/leaderboard.mjs": "./src/leaderboard.mjs?v=0.17.1",
+    "./src/lineups.mjs": "./src/lineups.mjs?v=0.17.1",
+    "./src/map-tools.mjs": "./src/map-tools.mjs?v=0.17.1",
+    "./src/maps.mjs": "./src/maps.mjs?v=0.17.1",
+    "./src/mode-settings.mjs": "./src/mode-settings.mjs?v=0.17.1",
+    "./src/mode-view.mjs": "./src/mode-view.mjs?v=0.17.1",
+    "./src/modes.mjs": "./src/modes.mjs?v=0.17.1",
+    "./src/navigation.mjs": "./src/navigation.mjs?v=0.17.1",
+    "./src/objectives.mjs": "./src/objectives.mjs?v=0.17.1",
+    "./src/performance.mjs": "./src/performance.mjs?v=0.17.1",
+    "./src/prompt.mjs": "./src/prompt.mjs?v=0.17.1",
+    "./src/rating-view.mjs": "./src/rating-view.mjs?v=0.17.1",
+    "./src/rating.mjs": "./src/rating.mjs?v=0.17.1",
+    "./src/render.mjs": "./src/render.mjs?v=0.17.1",
+    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.17.1",
+    "./src/replay.mjs": "./src/replay.mjs?v=0.17.1",
+    "./src/report.mjs": "./src/report.mjs?v=0.17.1",
+    "./src/series.mjs": "./src/series.mjs?v=0.17.1",
+    "./src/simulate.mjs": "./src/simulate.mjs?v=0.17.1",
+    "./src/spawns.mjs": "./src/spawns.mjs?v=0.17.1",
+    "./src/storage.mjs": "./src/storage.mjs?v=0.17.1",
+    "./src/timeline.mjs": "./src/timeline.mjs?v=0.17.1",
+    "./src/ui.mjs": "./src/ui.mjs?v=0.17.1",
+    "./src/versions.mjs": "./src/versions.mjs?v=0.17.1"
   }
 }
 </script>
 <script type="module">
-  import('./src/app.mjs?v=0.17.0').catch(error=>{
+  import('./src/app.mjs?v=0.17.1').catch(error=>{
     const get=id=>document.getElementById(id);
     get('startupHelp').textContent=location.protocol==='file:'
       ?'请通过网站地址打开，或在项目目录运行 npm run serve 后访问 http://localhost:8080。'

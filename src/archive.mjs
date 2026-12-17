@@ -2,7 +2,7 @@ import {modes,labels,modeName,resultText,won} from './modes.mjs';
 import {$,element,option,button,seatName,download} from './ui.mjs';
 import {identity} from './analysis.mjs';
 import {csvRows} from './algorithm-source.mjs';
-import {scoreRounds} from './rating.mjs';
+import {scoreRounds,historyRatings,indexText} from './rating.mjs';
 import {seatColor} from './render.mjs';
 import {seconds} from './performance.mjs';
 import {DT} from './engine.mjs';
@@ -46,34 +46,34 @@ export function historyCsv(rows){
 // One result per actually deployed seat. A reserve cannot improve its own win rate by sitting out.
 const contribution={control:'points',domination:'points',zone:'alive',crown:'held',team:'assists',respawn:'points',resource:'delivered',relay:'streak',survival:'waves'};
 export function modeRanking(rows,id){
- const table=new Map();
- for(const h of rows){
-  if(h.competition?.mode!==id)continue;
+ const table=new Map(),scope=rows.filter(h=>h.competition?.mode===id);
+ const ratings=historyRatings(scope);
+ for(const h of scope){
   for(const r of h.rounds){
    if(r.failedSeats?.length)continue;
    h.seats.forEach((s,i)=>{
     const stats=r.game.stats[i];
     if(stats.entries===0)return;
-    const key=identity(s),p=table.get(key)??{name:s.name+(s.revision?' v'+s.revision:''),games:0,wins:0,best:0,total:0};
+    const key=identity(s),p=table.get(key)??{index:ratings.get(key)?.index??null,name:s.name+(s.revision?' v'+s.revision:''),games:0,wins:0,best:0,total:0};
     p.games++;p.wins+=Number(won(h.competition,i,r.winner));
     const value=stats[contribution[id]];p.total+=value;p.best=Math.max(p.best,value);table.set(key,p);
    });
   }
  }
- return [...table.values()].sort((a,b)=>(id==='survival'?b.best-a.best:0)||b.wins/b.games-a.wins/a.games||b.games-a.games||b.total-a.total);
+ return [...table.values()].sort((a,b)=>(b.index??-1)-(a.index??-1)||(id==='survival'?b.best-a.best:0)||b.wins/b.games-a.wins/a.games||b.games-a.games||b.total-a.total);
 }
 function showModeRanking(rows,id){
  const box=$('modeRanks');
  box.hidden=!modes[id]||id==='classic';
  if(box.hidden)return;
- $('modeBasis').textContent=(id==='survival'?'优先比较个人最高完成波次，再按通关率。':'按已上场席位的胜局率排序，同率优先展示样本较多者。')+
+ $('modeBasis').textContent='按综合指数降序，指数按局面去重，胜率按出场席次统计。'+
   '使用筛选内已结算小局，含平局，排除算法异常局。分队按队伍结果统计。';
  const result=modeRanking(rows,id);
  const record=['survival','relay'].includes(id);
  const label=(record?'最佳':'场均')+labels[contribution[id]];
  $('modeLeaders').replaceChildren(...result.map((p,i)=>{
   const row=element('div');
-  row.append(element('span','',i+1+'　'+p.name),element('b','',label+' '+(record?p.best:(p.total/p.games).toFixed(1))+' · '+
+  row.append(element('span','',i+1+'　'+p.name+' · 指数 '+indexText(p.index)),element('b','',label+' '+(record?p.best:(p.total/p.games).toFixed(1))+' · '+
    p.wins+'/'+p.games+'　'+(100*p.wins/p.games).toFixed(1)+'%'));
   return row;
  }));
@@ -134,7 +134,7 @@ export function createArchive({getHistory,openReport,reuse,play}){
   for(const key of fields)$(key).value=key==='historySearch'?'':'all';
   $('historySource').disabled=!!batch;
   if(batch)$('historySource').value='evaluation';
-  if(subject){$('historyGame').value='classic';$('historyMode').value=subject.mode;$('historySource').value=subject.source;}
+  if(subject){$('historyGame').value=subject.game??'all';$('historyMode').value=subject.mode;$('historySource').value=subject.source;}
  }
  for(const key of fields)$(key)[key==='historySearch'?'oninput':'onchange']=()=>{limit=12;render();};
  $('moreHistory').onclick=()=>{limit+=12;render(true);};

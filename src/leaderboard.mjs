@@ -1,6 +1,7 @@
 import {$,element,option,button,download} from './ui.mjs';
+import {modes} from './modes.mjs';
 import {identity} from './analysis.mjs';
-import {historyRatings,indexText,criteria,RATING_MIN_ROUNDS} from './rating.mjs';
+import {historyRatings,indexText,criteriaFor,RATING_MIN_ROUNDS} from './rating.mjs';
 import {filterHistory} from './archive.mjs';
 import {csvRows} from './algorithm-source.mjs';
 
@@ -19,6 +20,8 @@ export function leaderboard(history,filters={}){
 
 export function createLeaderboard(history,inspect){
  const panel=$('leaderboard'),list=$('rankingList'),map=$('rankingMap');
+ const game=$('rankingGame');
+ for(const [id,m] of Object.entries(modes))game.append(option(id,m.name));
  let source,visible=[];
  function draw(){
   if(!panel.open)return;
@@ -29,7 +32,7 @@ export function createLeaderboard(history,inspect){
    map.replaceChildren(option('','全部地图'),...Array.from(maps,([id,name])=>option(id,name)));
    map.value=maps.has(old)?old:'';
   }
-  const filters={source:$('rankingSource').value,mode:$('rankingMode').value,map:map.value,min:Number($('rankingMin').value)};
+  const filters={game:game.value,source:$('rankingSource').value,mode:$('rankingMode').value,map:map.value,min:Number($('rankingMin').value)};
   visible=leaderboard(source,filters);
   list.replaceChildren();
   $('exportRanking').disabled=!visible.length;
@@ -45,12 +48,12 @@ export function createLeaderboard(history,inspect){
   });
  }
  $('exportRanking').onclick=()=>{
-  const header=['排名','算法版本','综合指数','去重有效局','地图数','移除单样本最大变化',...criteria.map(c=>c[0]),'算法标识'];
+  const header=['排名','算法版本','综合指数','去重有效局','地图数','移除单样本最大变化',...criteriaFor(game.value==='all'?'mixed':game.value).map(c=>c[0]),'算法标识','玩法范围'];
   const fixed=n=>n==null?'':Number(n.toFixed(3));
-  const rows=visible.map((p,i)=>[i+1,p.name,fixed(p.index),p.samples,p.maps,fixed(p.swing),...p.points.map(fixed),p.key]);
+  const rows=visible.map((p,i)=>[i+1,p.name,fixed(p.index),p.samples,p.maps,fixed(p.swing),...p.points.map(fixed),p.key,modes[game.value]?.name??'全部玩法']);
   download('ricochet-ranking.csv',csvRows([header,...rows]),'text/csv;charset=utf-8');
  };
- for(const id of ['rankingMap','rankingMin','rankingMode','rankingSource'])$(id).onchange=draw;
+ for(const id of ['rankingGame','rankingMap','rankingMin','rankingMode','rankingSource'])$(id).onchange=draw;
  panel.ontoggle=draw;
  return ()=>{if(source!==history())draw();};
 }

@@ -57,7 +57,7 @@ export const statsByMode={
  survival:['alive','waves','wave']
 };
 export const labels={
- captures:'参与夺点',control:'控制秒数',support:'占领贡献秒',points:'个人积分',pickups:'拾冠',
+ captures:'参与夺点',control:'控制秒数',support:'占领贡献秒',points:'个人积分',objectivePoints:'个人积分',pickups:'拾冠',
  held:'持冠秒数',longest:'最长持冠秒',collected:'收集量',delivered:'交付量',lost:'丢失量',trips:'交付次数',
  assists:'助攻',alive:'存活秒数',inside:'圈内秒数',outside:'圈外秒数',place:'最终名次',
  streak:'最高连杀',deaths:'出局次数',entries:'登场次数',remaining:'剩余成员',waves:'完成波次',wave:'最高波次'
