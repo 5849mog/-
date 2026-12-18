@@ -1,5 +1,5 @@
 import {drawObjectives} from './mode-view.mjs';
-export const COLORS=['#57bdf7','#f3ae66','#7bdb9d','#d4a7f8','#f2db70'];
+export const COLORS=['#62c9ff','#ffa373','#7bdb9d','#d4a7f8','#f2db70'];
 // Keep the original colors and generate stable hex colors for additional seats.
 export function seatColor(i){
  if(COLORS[i])return COLORS[i];
@@ -7,14 +7,73 @@ export function seatColor(i){
  const rgb=[0,-1,1].map(k=>Math.round(171+76*Math.cos(phase+k*2*Math.PI/3)).toString(16));
  return COLORS[i]='#'+rgb.join('');
 }
+// Static layers are built once per map and resolution. Wall outlines stay on
+// the actual collision edges, including in the editor and replay viewer.
+function drawDeck(ctx,map,grid,preview){
+ const {width:w,height:h}=map;
+ ctx.fillStyle='#141b24';ctx.fillRect(0,0,w,h);
+ if(grid){
+  const cell=preview?50:30;
+  ctx.lineWidth=1;ctx.strokeStyle='#202b37';ctx.beginPath();
+  for(let x=cell;x<w;x+=cell){ctx.moveTo(x,0);ctx.lineTo(x,h);}
+  for(let y=cell;y<h;y+=cell){ctx.moveTo(0,y);ctx.lineTo(w,y);}
+  ctx.stroke();
+  if(!preview){
+   ctx.strokeStyle='#3c4a58';ctx.beginPath();
+   for(let x=120;x<w;x+=120)for(let y=120;y<h;y+=120){
+    ctx.moveTo(x-4,y);ctx.lineTo(x+4,y);ctx.moveTo(x,y-4);ctx.lineTo(x,y+4);
+   }
+   ctx.stroke();
+  }
+ }
+ ctx.strokeStyle='#41505f';ctx.lineWidth=3;ctx.strokeRect(1.5,1.5,w-3,h-3);
+ if(preview)return;
+ // Subtle perimeter ticks and corner registration marks.
+ ctx.fillStyle='#354250';
+ for(let x=30;x<w;x+=30){
+  const length=x%120?4:9;ctx.fillRect(x,3,1.5,length);ctx.fillRect(x,h-3,1.5,-length);
+ }
+ for(let y=30;y<h;y+=30){
+  const length=y%120?4:9;ctx.fillRect(3,y,length,1.5);ctx.fillRect(w-3,y,-length,1.5);
+ }
+ for(const x of [0,w])for(const y of [0,h]){
+  ctx.save();ctx.translate(x,y);ctx.scale(x?-1:1,y?-1:1);
+  ctx.fillStyle='#91ae75';ctx.fillRect(0,0,28,4);ctx.fillRect(0,0,4,28);
+  ctx.strokeStyle='#435160';ctx.lineWidth=2;ctx.beginPath();
+  for(let i=0;i<5;i++){ctx.moveTo(35+i*7,11);ctx.lineTo(40+i*7,5);}
+  ctx.stroke();ctx.restore();
+ }
+}
+function drawWall(ctx,{x,y,w,h},preview){
+ ctx.fillStyle='#090e15aa';ctx.fillRect(x+3,y+5,w,h);
+ ctx.fillStyle='#455363';ctx.fillRect(x,y,w,h);
+ ctx.fillStyle='#35404e';ctx.fillRect(x+3,y+3,w-6,h-6);
+ ctx.strokeStyle='#738397';ctx.lineWidth=1.6;ctx.strokeRect(x+.8,y+.8,w-1.6,h-1.6);
+ if(preview||Math.min(w,h)<19)return;
+ ctx.save();ctx.translate(x,y);
+ if(h>w){ctx.translate(w,0);ctx.rotate(Math.PI/2);[w,h]=[h,w];}
+ // Recessed steel panels with two fasteners on each end.
+ const count=Math.max(1,Math.round(w/76)),pitch=(w-4)/count;
+ for(let i=0;i<count;i++){
+  const left=3+i*pitch;
+  ctx.fillStyle='#495868';ctx.fillRect(left,3,pitch-2,h-6);
+  ctx.fillStyle='#536273';ctx.fillRect(left,3,pitch-2,2);
+  ctx.fillStyle='#3d4b5b';ctx.fillRect(left,h-6,pitch-2,3);
+ }
+ ctx.fillStyle='#24303e';
+ for(const u of [6,w-9])for(const v of [6,h-9])ctx.fillRect(u,v,3,3);
+ if(w>64){
+  ctx.fillStyle='#93a3b2';
+  for(const u of [0,w-3])ctx.fillRect(u,h*.33,3,h*.34);
+ }
+ ctx.restore();
+}
 export function drawMap(ctx,map,{grid=true,spawns=false,preview=false}={}){
- const {width:w,height:h}=map;ctx.fillStyle='#121e29';ctx.fillRect(0,0,w,h);
- if(grid){ctx.strokeStyle='#1d3040';ctx.lineWidth=1;ctx.beginPath();const cell=preview?50:30;for(let x=0;x<=w;x+=cell){ctx.moveTo(x,0);ctx.lineTo(x,h);}for(let y=0;y<=h;y+=cell){ctx.moveTo(0,y);ctx.lineTo(w,y);}ctx.stroke();}
- ctx.strokeStyle='#3a5263';ctx.lineWidth=3;ctx.strokeRect(2,2,w-4,h-4);
- for(const wall of map.walls){ctx.fillStyle='#09141b';ctx.fillRect(wall.x+3,wall.y+4,wall.w,wall.h);ctx.fillStyle='#384e60';ctx.fillRect(wall.x,wall.y,wall.w,wall.h);ctx.strokeStyle='#60788b';ctx.lineWidth=2;ctx.strokeRect(wall.x+1,wall.y+1,wall.w-2,wall.h-2);}
+ drawDeck(ctx,map,grid,preview);
+ for(const wall of map.walls)drawWall(ctx,wall,preview);
  if(spawns)map.spawns.forEach((p,i)=>{ctx.strokeStyle=seatColor(i);ctx.fillStyle=seatColor(i)+'33';ctx.lineWidth=3;ctx.beginPath();ctx.arc(p.x,p.y,20,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle=seatColor(i);ctx.font='bold 15px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(i+1),p.x,p.y);ctx.textBaseline='alphabetic';});
 }
-export function previewMap(canvas,map){canvas.width=360;canvas.height=Math.round(360*map.height/map.width);const ctx=canvas.getContext('2d');ctx.save();ctx.scale(canvas.width/map.width,canvas.height/map.height);drawMap(ctx,map,{spawns:true,grid:false,preview:true});ctx.restore();}
+export function previewMap(canvas,map){canvas.width=Math.min(540,Math.round(720*map.width/map.height));canvas.height=Math.round(canvas.width*map.height/map.width);const ctx=canvas.getContext('2d');ctx.save();ctx.scale(canvas.width/map.width,canvas.height/map.height);drawMap(ctx,map,{spawns:true,grid:false,preview:true});ctx.restore();}
 const backgrounds=new WeakMap();
 export function pickSeat(canvas,camera,tanks,event){
  if(!camera)return -1;
@@ -62,13 +121,31 @@ export function renderArena(canvas,arena,effects,humanId=-1,follow=false){
  for(const t of tanks){
   if(focus&&(t.x<left-45||t.x>left+w+45||t.y<top-45||t.y>top+h+45))continue;
   if(t.waiting||t.respawn)continue;
-  const col=seatColor(t.team??t.id);ctx.save();ctx.translate(t.x,t.y);ctx.globalAlpha=t.hp>0?1:.22;ctx.rotate(t.heading);
-  ctx.fillStyle='#0b151b';ctx.fillRect(-20,-17,40,10);ctx.fillRect(-20,7,40,10);ctx.fillStyle=col;ctx.fillRect(-15,-11,30,22);ctx.fillStyle='#121e27';ctx.fillRect(-12,-7,14,14);ctx.fillStyle=col;ctx.fillRect(7,-6,5,12);
-  ctx.restore();ctx.save();ctx.translate(t.x,t.y);ctx.rotate(t.aim);ctx.globalAlpha=t.hp>0?1:.22;ctx.strokeStyle='#07131b';ctx.lineWidth=11;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(27,0);ctx.stroke();ctx.strokeStyle=col;ctx.lineWidth=7;ctx.stroke();ctx.fillStyle='#182b38';ctx.beginPath();ctx.arc(0,0,9,0,Math.PI*2);ctx.fill();ctx.strokeStyle=col;ctx.lineWidth=2;ctx.stroke();ctx.restore();
+  const col=seatColor(t.team??t.id);
+  const detail=!dense&&unit<=1.8;
+  ctx.save();ctx.translate(t.x,t.y);ctx.globalAlpha=t.hp>0?1:.22;
+  ctx.save();ctx.rotate(t.heading);
+  ctx.fillStyle='#080d13';ctx.fillRect(-19,-17,38,34);
+  ctx.fillStyle=col;
+  ctx.fillRect(-17,-15,34,5);ctx.fillRect(-17,10,34,5);
+  if(detail){
+   ctx.fillStyle='#13202a99';
+   for(let x=-15;x<=15;x+=5){ctx.fillRect(x,-15,2,5);ctx.fillRect(x,10,2,5);}
+  }
+  ctx.fillStyle=col;ctx.fillRect(-15,-9,30,18);
+  ctx.fillStyle='#152330';ctx.fillRect(-13,-6,8,12);
+  ctx.fillStyle='#ffffffb3';ctx.fillRect(11,-7,3,14);
+  ctx.restore();ctx.rotate(t.aim);
+  ctx.fillStyle='#080e15';ctx.fillRect(4,-5,24,10);
+  ctx.fillStyle=col;ctx.fillRect(4,-3,23,6);ctx.fillRect(22,-4,5,8);
+  ctx.beginPath();ctx.arc(0,0,10,0,2*Math.PI);ctx.fillStyle='#111923';ctx.fill();
+  ctx.beginPath();ctx.arc(0,0,7.5,0,2*Math.PI);ctx.fillStyle=col;ctx.fill();
+  if(detail){ctx.fillStyle='#1d3040';ctx.fillRect(-4,-3,6,6);}
+  ctx.restore();
   if(t.hp>0&&(!dense||t.id===humanId)){
    const size=Math.max(14,10*unit);
    ctx.fillStyle=col;ctx.font='bold '+size+'px system-ui';ctx.textAlign='center';
-   const offset=t.id===humanId&&tanks.length>5?Math.max(29,14*unit):26;
+   const offset=t.id===humanId&&tanks.length>5?Math.max(34,14*unit):30;
    const x=Math.max(size,Math.min(map.width-size,t.x)),y=Math.max(size,t.y-offset);
    const label=String(t.id+1).padStart(2,'0');
    ctx.strokeStyle='#0c1016';ctx.lineWidth=2*unit;

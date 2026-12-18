@@ -1,16 +1,17 @@
 import {modeName,teamName} from './modes.mjs';
 import {points} from './objectives.mjs';
 
-export function modeHud(node,a,color){
+export function modeHud(node,a,color,showMode=true){
  const {game:o,competition:c,tanks}=a;
  node.hidden=!o;
  if(!o)return;
- const parts=[[modeName(c)+(o.extra?' · 加时':c.target?' · '+c.target+' 分':'')]];
+ const caption=o.extra?'加时':c.target?'目标 '+c.target+' 分':'';
+ const parts=showMode?[[modeName(c)+(caption?' · '+caption:'')]]:caption?[[caption]]:[];
  if(o.wave)parts.push(['第 '+o.wave+' 波 · 存活 '+tanks.filter(t=>t.hp).length]);
  if(o.ring)parts.push(['第 '+o.ring.phase+' 圈 · '+(o.ring.shrinking?'收缩中':'安全区')]);
  if(o.crown)parts.push([o.crown.holder==null?'王冠待拾取':'持冠 '+(o.crown.holder+1)+' 号']);
  if(o.zones)o.zones.forEach((z,i)=>parts.push([String.fromCharCode(65+i)+' '+
-  (z.contested?'争夺中':z.claim!==null?teamName(c,z.claim)+' '+Math.floor(z.progress/1.2)+'%':
+  (z.contested?'争夺中':z.claim!==null?teamName(c,z.claim)+' '+Math.floor(z.progress/12)*10+'%':
    z.owner===null?'中立':teamName(c,z.owner)),z.claim??z.owner]));
  if(!o.wave)for(const g of o.groups){
   let value;
@@ -22,7 +23,7 @@ export function modeHud(node,a,color){
   parts.push([teamName(c,g.id)+'  '+value,g.id]);
  }
  if(node.children.length!==parts.length){
-  node.replaceChildren(...parts.map((_,i)=>document.createElement(i?'span':'strong')));
+  node.replaceChildren(...parts.map((_,i)=>document.createElement(i||parts[i][1]!=null?'span':'strong')));
  }
  parts.forEach(([text,id],i)=>{
   const cell=node.children[i];

@@ -32,7 +32,7 @@ function harness(){
   querySelector(sel){if(!this.parts.has(sel))this.parts.set(sel,new Node());return this.parts.get(sel);}
  }
  for(const m of html.matchAll(/<([\w-]+)\b[^>]*\bid="([^"]+)"[^>]*>/g)){
-  const node=new Node(m[1]);node.id=m[2];const value=m[0].match(/\bvalue="([^"]*)"/);if(value)node.value=value[1];assert.ok(!ids.has(m[2]),"duplicate id "+m[2]);ids.set(m[2],node);
+  const node=new Node(m[1]);node.id=m[2];node.hidden=/\shidden(?:\s|>)/.test(m[0]);const value=m[0].match(/\bvalue="([^"]*)"/);if(value)node.value=value[1];assert.ok(!ids.has(m[2]),"duplicate id "+m[2]);ids.set(m[2],node);
  }
  for(const m of html.matchAll(/<select\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/select>/g)){
   const select=ids.get(m[1]);
@@ -771,7 +771,7 @@ test('live follow works in spectator mode without replacing the scoreboard',asyn
 test('editor copies, checks syntax, and handles save, test and focus shortcuts',async()=>{
  const {ids,events,nav,stored}=harness(),by=id=>ids.get(id);
  await import('../src/app.mjs?code15');
- nav.find(b=>b.dataset.view==='algorithmsView').click();
+ nav.find(b=>b.dataset.view==='algorithmsView').click();by('newAlgorithm').click();
  by('algorithmName').value='Edit';
  by('source').value='function decide( {';
  by('checkCode').click();assert.match(by('algorithmNotice').textContent,/语法错误/);
@@ -792,7 +792,7 @@ test('editor copies, checks syntax, and handles save, test and focus shortcuts',
 test('map brush supports symmetric undo, redo, moving one wall and full-roster preview',async()=>{
  const {ids,nav,stored,events}=harness(),by=id=>ids.get(id);
  await import('../src/app.mjs?map15');
- nav.find(b=>b.dataset.view==='mapsView').click();
+ nav.find(b=>b.dataset.view==='mapsView').click();by('newMap').click();
  const canvas=by('mapEditorCanvas'),point={pointerId:8,clientX:210,clientY:160};
  by('symmetry').value='four';
  canvas.events.pointerdown(point);canvas.events.pointerup(point);
@@ -1018,4 +1018,49 @@ test('squad presets, relay shuffle and per-mode settings survive a reload',async
  after('competition').value='relay';after('competition').onchange();
  assert.equal(after('teamRadio').checked,true);
  assert.deepEqual(after('seatControls').children.map(row=>Number(row.lastChild.value)),[1,2,1,2,1,2]);
+});
+
+test('collection editors keep drafts and map undo while collapsed, and ignore hidden shortcuts',async()=>{
+ const {ids,nav,events,stored}=harness(),by=id=>ids.get(id);
+ await import('../src/app.mjs?editorPanels');
+ nav.find(n=>n.dataset.view==='algorithmsView').click();
+ assert.ok(by('botEditor').hidden&&by('resumeBot').hidden);
+ by('newAlgorithm').click();assert.equal(by('botEditor').hidden,false);
+ const source='function decide(){return {moveX:.4}}';
+ by('source').value=source;by('algorithmName').value='试验';by('botEditor').events.input();
+ by('expandCode').click();by('hideBot').click();
+ assert.equal(by('expandCode')['aria-pressed'],'false');assert.ok(by('botEditor').hidden);
+ assert.equal(by('resumeBot').hidden,false);
+ const snapshot=stored.get('ricochet-lab-v2');
+ events.keydown({code:'KeyS',ctrlKey:true,target:by('resumeBot'),preventDefault(){}});
+ assert.equal(stored.get('ricochet-lab-v2'),snapshot);
+ nav.find(n=>n.dataset.view==='mapsView').click();
+ assert.ok(by('mapEditor').hidden);by('newMap').click();
+ const c=by('mapEditorCanvas'),p={pointerId:1,clientX:430,clientY:300};
+ c.events.pointerdown(p);c.events.pointerup(p);
+ assert.match(by('mapStatus').textContent,/^1 /);
+ by('hideMap').click();assert.ok(by('mapEditor').hidden);assert.equal(by('resumeMap').hidden,false);
+ by('resumeMap').click();by('undoMap').click();assert.match(by('mapStatus').textContent,/^0 /);
+ nav.find(n=>n.dataset.view==='algorithmsView').click();by('resumeBot').click();
+ assert.equal(by('source').value,source);assert.equal(by('algorithmName').value,'试验');
+ by('saveAlgorithm').click();
+ const card=by('algorithmList').children.find(a=>a.dataset.kind==='custom');
+ const more=card.children[0].children.find(el=>el.className==='extra-actions');
+ assert.deepEqual(more.lastChild.children.map(x=>x.textContent),['复制','删除']);
+ more.lastChild.children[0].click();assert.match(by('algorithmName').value,/副本/);
+});
+test('live mode stays stable when editing the next setup, help pauses human play',async()=>{
+ const {ids,events}=harness(),by=id=>ids.get(id);
+ await import('../src/app.mjs?arenaLayout');
+ assert.equal(by('modeLabel').textContent,'经典歼灭');
+ by('competition').value='crown';by('competition').onchange();
+ assert.equal(by('modeLabel').textContent,'王冠争夺');
+ by('start').click();by('competition').value='zone';by('competition').onchange();
+ assert.equal(by('modeLabel').textContent,'王冠争夺');assert.equal(by('configTitle').textContent,'下次开局设置');
+ by('showGuide').click();assert.ok(by('guide').open);assert.equal(by('pause').textContent,'继续');
+ events.keydown({code:'KeyP',target:by('arena')});assert.equal(by('pause').textContent,'继续');
+ by('closeGuide').click();by('pause').click();by('rulePrefs').click();
+ assert.ok(by('controlPrefs').open);assert.equal(by('pause').textContent,'继续');by('closePrefs').click();
+ by('jumpSetup').click();by('jumpStage').click();by('stop').click();
+ by('start').click();assert.equal(by('modeLabel').textContent,'动态缩圈');by('stop').click();
 });

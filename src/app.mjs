@@ -96,6 +96,20 @@ function focusMode(value){
  redraw();
 }
 $('focusMode').onclick=()=>focusMode(!focused);
+function openHelp(id){
+ pauseHuman();
+ $(id).showModal();
+}
+$('showGuide').onclick=()=>openHelp('guide');
+$('showPrefs').onclick=$('rulePrefs').onclick=()=>openHelp('controlPrefs');
+$('closeGuide').onclick=()=>$('guide').close();
+$('closePrefs').onclick=()=>$('controlPrefs').close();
+function jumpTo(id){
+ $(id).focus({preventScroll:true});
+ $(id).scrollIntoView?.({block:'start'});
+}
+$('jumpSetup').onclick=()=>jumpTo('setup');
+$('jumpStage').onclick=()=>jumpTo('stage');
 window.addEventListener('resize',redraw);
 if(typeof ResizeObserver!=='undefined')new ResizeObserver(redraw).observe(canvas);
 
@@ -198,7 +212,7 @@ function refreshConfig(){
 function renderSeats(){
  $('seatControls').replaceChildren();
  for(let i=seatPage*pageSize;i<Math.min(playerCount,(seatPage+1)*pageSize);i++){
-  const row=element('div','seat-row'),label=element('span','seat-number',String(i+1).padStart(2,'0'));label.style.color=seatColor(i);
+  const row=element('div','seat-row'),label=element('span','seat-number',String(i+1).padStart(2,'0'));label.style.color=seatColor(play.active==='survival'?0:play.config?.teams?.[i]??i);
   const select=element('select');select.setAttribute('aria-label','席位 '+(i+1)+' 控制器');select.append(option('human','人类玩家'),...Object.keys(botInfo).map(k=>option(k,botInfo[k].name)),...library.data.algorithms.map(a=>option('custom:'+a.id,(a.favorite?'★ ':'')+a.name)));select.value=seats[i];
   select.onchange=()=>{if(select.value==='human')swapped={index:i,bot:seats[i]};seats[i]=select.value;if(select.value==='human')seats=seats.map((k,j)=>j!==i&&k==='human'?'bank':k);applyConfig();};row.append(label,select);play.seat(row,i);$('seatControls').append(row);
  }
@@ -430,6 +444,12 @@ function openVersions(entry){
 const refreshRanking=createLeaderboard(()=>library.data.history,(player,filters)=>{
  archive.reset(null,{...player,...filters});$('evalHistory').open=false;view('historyView');
 });
+// Safari can move focus to the document when a menu button is pressed.
+document.addEventListener('pointerdown',e=>{
+ for(const menu of document.querySelectorAll('.extra-actions[open]')){
+  if(!menu.contains(e.target))menu.open=false;
+ }
+});
 function renderAlgorithms(){
  refreshRanking();
  const ratings=historyRatings(library.data.history);
@@ -440,6 +460,7 @@ function renderAlgorithms(){
  const list=$('algorithmList');list.replaceChildren();if(!rows.length)list.append(element('div','library-empty','没有找到算法。复制开发规范，邀请 AI 创建一个新策略。'));
  for(const a of rows){
   const card=element('article','library-card'),top=element('div','card-top');top.append(element('h3','',a.custom?a.name+' · v'+(a.revision??1):a.name));
+  card.dataset.kind=a.custom?'custom':a.key;
   if(a.custom){const fav=button(a.favorite?'★':'☆',()=>attempt(()=>{library.favorite('algorithms',a.id);renderAlgorithms();refreshConfig();}),a.favorite?'favorite':'');fav.setAttribute('aria-label','收藏算法 '+a.name);fav.setAttribute('aria-pressed',String(a.favorite));top.append(fav);}
   else top.append(element('span','tag','内置'));
   const stats=element('div','card-stats');stats.append(element('span','',a.games+' 次完赛'),element('span','',a.games?Math.round(a.wins/a.games*100)+'% 整场胜率':'暂无整场胜率'));
@@ -450,7 +471,20 @@ function renderAlgorithms(){
   stats.append(badge);
   const tags=element('p','',[(a.custom?a.author||'自主算法':'参考算法'),a.tags].filter(Boolean).join(' · '));
   const actions=element('div','card-actions');
-  if(a.custom){actions.append(button('编辑',()=>openBot(a)),button('复制',()=>openBot({...a,id:null,name:a.name.slice(0,57)+' 副本'})),button('删除',()=>{if(confirm('删除算法「'+a.name+'」？历史比赛记录保留。'))attempt(()=>{library.remove('algorithms',a.id);if(algId===a.id)editAlgorithm();refreshCounts();renderAlgorithms();applyConfig();});}));}
+  if(a.custom){
+   actions.append(button('编辑',()=>openBot(a)));
+   const extra=element('details','extra-actions');
+   const trigger=element('summary','','更多操作'),menu=element('div');
+   trigger.title='复制或删除';trigger.setAttribute('aria-label',a.name+' 更多操作');
+   extra.append(trigger,menu);
+   extra.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){extra.open=false;trigger.focus();e.stopPropagation();}
+   });
+   extra.addEventListener('focusout',e=>{if(e.relatedTarget&&!extra.contains(e.relatedTarget))extra.open=false;});
+   menu.append(button('复制',()=>openBot({...a,id:null,name:a.name.slice(0,57)+' 副本'})),button('删除',()=>{if(confirm('删除算法「'+a.name+'」？历史比赛记录保留。'))attempt(()=>{library.remove('algorithms',a.id);if(algId===a.id)editAlgorithm();refreshCounts();renderAlgorithms();applyConfig();});}));
+   menu.onclick=()=>{extra.open=false;};
+   top.append(extra);
+  }
   if(a.custom)actions.append(button('版本历史',()=>openVersions(a)));
   actions.append(button('战绩趋势',()=>{
    const history=library.data.history;
@@ -481,11 +515,32 @@ function expandEditor(value){
  if(value)$('source').focus();
 }
 $('expandCode').onclick=()=>expandEditor(!wideEditor);
+// Collapsing an editor keeps its DOM, undo history and unsaved-input guard.
+function displayEditor(bot,open){
+ const editor=$(bot?'botEditor':'mapEditor'),workspace=$(bot?'algorithmsView':'mapsView');
+ const resume=$(bot?'resumeBot':'resumeMap');
+ if(bot&&wideEditor&&!open)expandEditor(false);
+ editor.hidden=!open;
+ workspace.classList.toggle('editing',open);
+ resume.hidden=open||!(bot?botDirty||algId:mapDirty||mapId);
+ if(open){
+  if(!bot)drawEditor();
+  editor.scrollIntoView?.({block:'start'});
+  $(bot?'algorithmName':'mapName').focus({preventScroll:true});
+ }else{
+  const target=resume.hidden?$(bot?'newAlgorithm':'newMap'):resume;
+  target.focus();
+ }
+}
+$('hideBot').onclick=()=>displayEditor(true,false);
+$('hideMap').onclick=()=>displayEditor(false,false);
+$('resumeBot').onclick=()=>displayEditor(true,true);
+$('resumeMap').onclick=()=>displayEditor(false,true);
 function openBot(a){
  if(botDirty&&!confirm('放弃尚未保存的算法修改？'))return;
- editAlgorithm(a);botDirty=!!a&&!a.id;$('algorithmName').focus();
+ editAlgorithm(a);botDirty=!!a&&!a.id;displayEditor(true,true);
 }
-function editAlgorithm(a=null){botDirty=false;algId=a?.id||null;$('algorithmEditorTitle').textContent=algId?'编辑算法':'新建算法';$('algorithmName').value=a?.name||'';$('algorithmAuthor').value=a?.author||'';$('algorithmTags').value=a?.tags||'';$('algorithmDescription').value=a?.description||'';$('source').value=a?.source||'';$('saveCopy').hidden=!algId;refreshSource();notice('algorithmNotice','');}
+function editAlgorithm(a=null){if(!a)$('resumeBot').hidden=true;botDirty=false;algId=a?.id||null;$('algorithmEditorTitle').textContent=algId?'编辑算法':'新建算法';$('algorithmName').value=a?.name||'';$('algorithmAuthor').value=a?.author||'';$('algorithmTags').value=a?.tags||'';$('algorithmDescription').value=a?.description||'';$('source').value=a?.source||'';$('saveCopy').hidden=!algId;refreshSource();notice('algorithmNotice','');}
 $('newAlgorithm').onclick=()=>openBot();
 ['algorithmSearch','algorithmFilter','algorithmSort'].forEach(id=>$(id).addEventListener(id==='algorithmSearch'?'input':'change',renderAlgorithms));
 $('promptText').textContent=AI_PROMPT;
@@ -524,10 +579,10 @@ function saveBot(copy){return attempt(()=>{
 },e=>notice('algorithmNotice',e.message,true));}
 function openMap(record){
  if(mapDirty&&!confirm('放弃尚未保存的地图修改？'))return;
- editMap(record);mapDirty=!!record&&!record.id;$('mapName').focus();
+ editMap(record);mapDirty=!!record&&!record.id;displayEditor(false,true);
 }
 function editMap(record=null){
- mapDirty=false;
+ mapDirty=false;if(!record)$('resumeMap').hidden=true;
  mapId=record?.id||null;editingMap=structuredClone(record?.map||blankMap());edits=new MapEdits();drag=null;$('rosterPreview').hidden=true;$('mapEditorTitle').textContent=mapId?'编辑地图':'创作地图';$('mapName').value=editingMap.name;$('mapWidth').value=editingMap.width;$('mapHeight').value=editingMap.height;notice('mapNotice','');drawEditor();
 }
 function renderMaps(){
@@ -536,6 +591,8 @@ function renderMaps(){
  const list=$('mapList');list.replaceChildren();if(!rows.length)list.append(element('div','library-empty','没有找到地图。'));
  for(const m of rows){
   const card=element('article','library-card'),top=element('div','card-top'),thumb=element('canvas','map-thumb');top.append(element('h3','',m.name));
+  card.classList.toggle('current-map',mapKey===m.key);
+  thumb.setAttribute('aria-label',m.name+' · 地图预览');
   if(m.custom){
    const fav=button(m.favorite?'★':'☆',()=>attempt(()=>{library.favorite('maps',m.id);renderMaps();}),m.favorite?'favorite':'');
    fav.setAttribute('aria-label','收藏地图 '+m.name);fav.setAttribute('aria-pressed',String(m.favorite));top.append(fav);
@@ -543,7 +600,7 @@ function renderMaps(){
   previewMap(thumb,m.map);const actions=element('div','card-actions');
   actions.append(button(m.custom?'编辑':'改编',()=>openMap(m.custom?m:{map:{...m.map,name:m.name+' 改编'}})));
   if(m.custom)actions.append(button('复制',()=>openMap({map:{...m.map,name:m.map.name.slice(0,55)+' 副本'}})),button('删除',()=>{if(confirm('删除地图「'+m.name+'」？'))attempt(()=>{library.remove('maps',m.id);if(mapId===m.id)editMap();refreshCounts();renderMaps();applyConfig();});}));
-  actions.append(button('使用',()=>setMap(m.key),'primary'));card.append(top,thumb,element('p','',m.map.width+'×'+m.map.height+' · '+m.map.walls.length+' 障碍 · '+m.map.spawns.length+' 出生点'),element('p','',m.description||'自定义地图'),actions);list.append(card);
+  actions.append(button(mapKey===m.key?'当前地图':'使用',()=>setMap(m.key),'primary'));card.append(top,thumb,element('p','',m.map.width+'×'+m.map.height+' · '+m.map.walls.length+' 障碍 · '+m.map.spawns.length+' 出生点'),element('p','',m.description||'自定义地图'),actions);list.append(card);
  }
 }
 $('newMap').onclick=()=>openMap();
@@ -827,12 +884,17 @@ $('start').onclick=start;$('stop').onclick=stop;
 $('pause').onclick=()=>setPaused(!paused);
 const keySet=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space']);
 window.addEventListener('keydown',e=>{
- if(['report','replayDialog','insights','evaluation','versionDialog','backupDialog'].some(id=>$(id).open))return;
+ if(['report','replayDialog','insights','evaluation','versionDialog','backupDialog','guide','controlPrefs'].some(id=>$(id).open))return;
  if(e.isComposing)return;
  if(e.code==='Escape'&&wideEditor&&currentView==='algorithmsView'){expandEditor(false);return;}
  if(e.code==='Escape'&&drag){drag=null;drawEditor();return;}
+ if(e.code==='Escape'&&!e.target?.closest?.('input,textarea,select')){
+  if(currentView==='algorithmsView'&&!$('botEditor').hidden){displayEditor(true,false);return;}
+  if(currentView==='mapsView'&&!$('mapEditor').hidden){displayEditor(false,false);return;}
+ }
  if((e.ctrlKey||e.metaKey)&&!e.altKey){
-  const edit=currentView==='algorithmsView',map=currentView==='mapsView';
+  const edit=currentView==='algorithmsView'&&!$('botEditor').hidden;
+  const map=currentView==='mapsView'&&!$('mapEditor').hidden;
   if((edit||map)&&e.code==='KeyS'){e.preventDefault();if(!e.repeat)$(edit?'saveAlgorithm':'saveMap').click();return;}
   if(edit&&e.code==='Enter'){e.preventDefault();if(!e.repeat)$('testAlgorithm').click();return;}
   if(map&&!e.target.closest?.('input,textarea,select')&&['KeyZ','KeyY'].includes(e.code)){

@@ -38,8 +38,8 @@ function drawRadar(parent,values){
    const r=65*(fill?(v??0)/100:size);
    c.lineTo(r*Math.cos(axis(i)),r*Math.sin(axis(i)));
   });
-  c.closePath();c.strokeStyle=fill?'#7ae5c2':'#384557';c.stroke();
-  if(fill){c.fillStyle='#7ae5c22b';c.fill();}
+  c.closePath();c.strokeStyle=fill?'#c1f671':'#384557';c.stroke();
+  if(fill){c.fillStyle='#c1f6712b';c.fill();}
  }
  for(const k of [.25,.5,.75,1])ring(k,false);
  ring(1,true);c.textAlign='center';c.textBaseline='middle';c.font='11px system-ui';c.fillStyle='#e4eef5';
@@ -98,7 +98,7 @@ export function showInsights(bot,history,onClose){
   const line=element('canvas');
   line.width=960;line.height=172;
   const ctx=line.getContext('2d');
-  ctx.strokeStyle='#7ae5c2';ctx.lineWidth=3;ctx.beginPath();
+  ctx.strokeStyle='#c1f671';ctx.lineWidth=3;ctx.beginPath();
   recent.forEach(({rate},i)=>ctx.lineTo((i+.5)*line.width/recent.length,166-1.6*rate));
   ctx.stroke();trend.append(line);
   for(const g of recent){

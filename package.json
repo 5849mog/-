@@ -1,6 +1,6 @@
 {
   "name": "ricochet-lab",
-  "version": "0.17.1",
+  "version": "0.18.0",
   "private": true,
   "type": "module",
   "scripts": {"test":"node --test","bench":"node scripts/benchmark.mjs","sync-assets":"node scripts/sync-assets.mjs","serve":"python3 -m http.server 8080"},
