@@ -38,8 +38,10 @@ function game(mode,n=4,roundsToWin=1){
  return {a,series,next};
 }
 for(const mode of Object.keys(modes).slice(1))test(mode+' · full game, scoring, playback rewind and backup',()=>{
- const {next,a}=game(mode,mode==='survival'?1:4),h=next(),db=library();
- assert.equal(a.status,'matchOver');assert.ok(h.ticks<=2400);
+ const {next,a}=game(mode,mode==='survival'?1:4),db=library();
+ let h=next();
+ while(h.partial){assert.ok(h.rounds.length<15);assert.equal(h.rounds.at(-1).winner,null);h=next();}
+ assert.equal(a.status,'matchOver');assert.ok(h.rounds.every(r=>r.ticks<=2400));
  const saved=db.recordMatch(h);
  assert.ok(saved?.replay);
  assert.deepEqual(saved.rounds,h.rounds);
@@ -54,11 +56,13 @@ for(const mode of Object.keys(modes).slice(1))test(mode+' · full game, scoring,
  rows.forEach((p,i)=>{
   if(p.entries===0){assert.equal(p.index,null);assert.equal(p.rated,0);return;}
   assert.ok(Number.isFinite(p.index)&&p.index>=0&&p.index<=100);
-  assert.equal(p.rated,1);assert.ok(p.points.every((v,j)=>Math.abs(v-roundPoints(saved.rounds[0])[i][j])<1e-8));
+  const played=saved.rounds.map(r=>roundPoints(r)[i]).filter(Boolean);
+  assert.equal(p.rated,played.length);
+  assert.ok(p.points.every((v,j)=>Math.abs(v-played.reduce((n,x)=>n+x[j],0)/played.length)<1e-8));
  });
  assert.ok(modeRanking([saved],mode).length);
- assert.equal(rows.reduce((n,p)=>n+p.received,0),h.rounds[0].impacts.length);
- assert.ok(rows.every((p,i)=>p.alive===h.rounds[0].game.stats[i].alive&&p.net===p.hits-p.received));
+ assert.equal(rows.reduce((n,p)=>n+p.received,0),h.rounds.reduce((n,r)=>n+r.impacts.length,0));
+ assert.ok(rows.every((p,i)=>p.alive===h.rounds.reduce((n,r)=>n+r.game.stats[i].alive,0)&&p.net===p.hits-p.received));
  const csv=roundCsvRows(saved);assert.ok(csv.every(row=>row.length===csv[0].length));
  assert.equal(db.recordMatch(h),undefined);
  const fresh=library();fresh.import(JSON.parse(db.export()));
@@ -91,8 +95,10 @@ test('multiple sites are independent and award team credit once',()=>{
 });
 test('tie has a bounded overtime and a new leader can win in it',()=>{
  const a=make('crown');step(a,1800);assert.equal(a.game.extra,10);
- a.game.crown.x=a.tanks[1].x;a.game.crown.y=a.tanks[1].y;a.step();assert.equal(a.winner,1);
- const b=make('respawn');step(b,2400);assert.equal(b.status,'matchOver');assert.equal(b.winner,null);
+ a.game.crown.x=a.tanks[1].x;a.game.crown.y=a.tanks[1].y;step(a,59);
+ assert.equal(a.status,'running');assert.equal(a.game.groups[1].score,59);
+ a.step();assert.equal(a.winner,1);
+ const b=make('respawn');step(b,2400);assert.equal(b.status,'roundOver');assert.equal(b.roundWinner,null);
 });
 test('tied pickups use seeded choice, holder drops, respawns with grace',()=>{
  const a=make('crown',2,{delay:1}),p=a.game.crown;
@@ -168,7 +174,7 @@ test('enabled radio survives JSON, seek and rewind, private to teammates',()=>{
   const actions=a.tanks.map(t=>({message:t.id+':'+Math.floor(a.tick/6)}));
   rec.capture(a,actions);a.step(actions);
  }
- const h=series.finishMatch(a);h.replay=rec.data;
+ const h=series.captureRound(a);assert.ok(h.partial);h.replay=rec.data;
  const p=new Playback(readReplay(JSON.parse(replayFile(h))));
  for(const k of [1800,600,1200]){
   const v=p.seek(k);
@@ -179,12 +185,12 @@ test('independent long scoring games bound world state, preserve draws and never
  for(const mode of ['crown','resource','control','respawn']){
   const a=make(mode,6,{target:999},{roundTime:150});
   step(a,9600);
-  assert.equal(a.status,'matchOver');
+  assert.equal(a.status,'roundOver');assert.equal(a.roundWinner,null);
   assert.ok(a.game.log.length<=512&&a.game.pool.length<=640&&(a.game.resources?.length??0)<=64);
  }
  const a=make('relay',6);step(a,1800);
  const s=new MatchSeries({seats:a.tanks.map(t=>({key:'s'+t.id,name:'s'+t.id}))});
- assert.equal(modeRanking([s.finishMatch(a)],'relay').length,2);
+ assert.equal(modeRanking([s.captureRound(a)],'relay').length,2);
 });
 test('simultaneous eliminations tie without awarding a seat-order win',()=>{
  const a=make('respawn',2,{target:1});

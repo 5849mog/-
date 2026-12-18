@@ -1,4 +1,12 @@
 // Persist plain data only. A missing competition is the original v2 ruleset.
+// Unmarked non-classic archives were recorded with the original settlement rules.
+export const SETTLEMENT_VERSION=2;
+export const OVERTIME_SECONDS=10;
+export function matchFinished(mode,version,wins,round,rules){
+ return wins>=rules.roundsToWin||round>=rules.maxRounds||mode==='survival'||
+  (version===1&&mode!=='classic'&&rules.roundsToWin===1);
+}
+export const scoreText=value=>String(Number(value.toFixed(2)));
 export const modes={
  classic:{name:'经典歼灭',help:'2 人以上 · 最后存活或限时内生命最高者胜。'},
  control:{name:'据点争夺',help:'2–6 人 · 独占 2 秒夺点，每秒 1 分。敌方进入即停分。',target:25,teams:true},

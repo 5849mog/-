@@ -1217,3 +1217,47 @@ test('versioned bulk assignment keeps quick selection small, supports multiple p
  await import('../src/app.mjs?pinRestore');
  assert.deepEqual(target.ids.get('seatControls').children.map(row=>row.children[1].value),pinned);
 });
+
+test('an early target tie shows ten seconds, credits a draw once and starts a fresh round in the same match',async t=>{
+ const {ids,stored,scheduled}=harness(),by=id=>ids.get(id);
+ const map={name:'双向',width:960,height:600,walls:[],spawns:[{x:380,y:300},{x:580,y:300}]};
+ stored.set('ricochet-lab-v2',JSON.stringify({
+  algorithms:[{id:'duel',name:'Duel',source:'function decide(){return {}}'}],
+  maps:[{id:'face',map}],settings:{mapKey:'custom:face',seats:['custom:duel','custom:duel']}
+ }));
+ globalThis.Worker=class{
+  postMessage(m){
+   if(m.type==='init')return this.onmessage({data:{type:'ready'}});
+   const {round,roundTick,self}=m.state;
+   const action=round===1&&roundTick<60?{aim:self.id?Math.PI:0,fire:true}:{};
+   this.onmessage({data:{type:'action',requestId:m.requestId,action}});
+  }
+  terminate(){}
+ };
+ t.after(()=>{delete globalThis.Worker;});
+ await import('../src/app.mjs?overtime');
+ const change=(id,value)=>{by(id).value=String(value);by(id).onchange();};
+ change('competition','respawn');change('target',1);change('roundTime',30);
+ by('start').click();
+ const history=()=>JSON.parse(stored.get('ricochet-lab-v2')).history;
+ let now=performance.now(),sawOvertime=false,sawDraw=false;
+ for(let i=0;i<2000;i++){
+  scheduled.shift()(now+=40);await Promise.resolve();
+  if(!sawOvertime&&by('objectiveHud').children[0].textContent.includes('加时')){
+   assert.equal(by('timer').textContent,'00:10');
+   sawOvertime=true;
+  }
+  if(by('state').textContent==='平局续赛'){
+   sawDraw=true;assert.equal(history()[0].partial,true);
+  }
+  if(by('round').textContent==='第 2 局')break;
+ }
+ assert.ok(sawOvertime&&sawDraw);
+ assert.equal(by('round').textContent,'第 2 局');assert.equal(by('timer').textContent,'00:30');
+ assert.ok(!by('objectiveHud').children[0].textContent.includes('加时'));
+ by('stop').click();const records=history();
+ assert.equal(records.length,1);assert.equal(records[0].rounds.length,1);
+ assert.equal(records[0].rounds[0].ticks,685);
+ assert.deepEqual(records[0].score,[0,0]);assert.ok(records[0].partial);
+ assert.ok(records[0].replay);
+});

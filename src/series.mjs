@@ -34,7 +34,8 @@ export class MatchSeries{
  }
  snapshot(arena,partial=false){
   const id=this.partial?.id??globalThis.crypto?.randomUUID?.()??(Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));
-  return {id,...(arena.competition?{competition:structuredClone(arena.competition)}:{}),...(partial?{partial:true}:{}),map:arena.map.name,mapKey:this.config.mapKey,seed:arena.seed,
+  return {id,...(arena.competition?{competition:structuredClone(arena.competition)}:{}),
+   ...(arena.competition&&arena.settlementVersion>1?{settlementVersion:arena.settlementVersion}:{}),...(partial?{partial:true}:{}),map:arena.map.name,mapKey:this.config.mapKey,seed:arena.seed,
    spawnOffset:arena.spawnOffset,roundTime:arena.rules.roundTime,roundsToWin:arena.rules.roundsToWin,
    rounds:this.rounds.slice(),ticks:arena.tick,winner:partial?null:arena.winner,score:[...arena.score],
    seats:this.config.seats.map(({key,name,revision})=>({key,name,...(revision?{revision}:{})}))};

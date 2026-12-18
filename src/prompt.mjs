@@ -23,7 +23,7 @@ Bullet = {id,owner,x,y,vx,vy,bounces,life}
 
 竞技模式扩展（apiVersion 仍为 2）：
 - state.mode 默认 classic。其他玩法另有 state.allies（队友）、state.objective（下文记作 o）。Tank 增加 team、shield（保护剩余 tick，开火解除）、respawn（复活 roundTick，0 表示无）、cargo。队友免伤，opponents 排除队友和候补。暂无对手时 opponent 可能是已出局者或 id=-1、hp=0 的占位，仍需执行目标。按 id 查找 tanks，不要假定下标。
-- o.config 包含 mode 以及适用的 target（目标分）、delay（复活秒数）、capacity（容量）、points（据点数）、radio。o.scores=[{team,score}] 是本局成绩，state.score 仍为各席胜局数。计分模式达到目标或到时高分胜，并列加时最多 10 秒，仍同分则平。o.overtime 为增加的秒数。位置均为地图坐标 x,y，下述时刻均为 roundTick。
+- o.config 包含 mode 以及适用的 target（目标分）、delay（复活秒数）、capacity（容量）、points（据点数）、radio。o.scores=[{team,score}] 是本局成绩，state.score 仍为各席胜局数。计分模式达标或到时最高分并列，从该帧起加时 10 秒，领先第二名至少 1 分提前胜出，加时到点按精确分判定，仍并列则本局平。o.overtime 正常为 0，加时为 10，实际剩余秒数看 state.timeLeft。日常对抗平局不加胜局，最多 15 局，届时比较胜局数。生存挑战与标准评测每场只打一局。位置均为地图坐标 x,y，下述时刻均为 roundTick。
 - control / domination 独占据点 120 tick 后每点每秒得 1 分，争夺或敌方占领中停分。o.zones=[{x,y,radius,owner,claim,progress,contested,holders}]，owner/claim 为队号或 null，progress 为 tick。
 - crown 靠近 o.crown={x,y,holder,idle} 拾取，holder 为席号或 null，持有每秒得 1 分，出局掉落。resource 靠近 o.resources=[{x,y,value}] 收集，到 o.bases=[{x,y,team}] 己方基地 43 单位内交付，出局掉落。两者拾取半径 29。respawn 每淘汰一个对手得 1 分。
 - zone 的 o.ring={x,y,radius,next:{x,y,radius},phase,shrinking}，圈外累计 120 tick 扣 1 HP，最后存活或限时生命最高胜。team 最后存活队或超时总 HP 最高队胜。relay 每队一人依次出场，超时含候补生命。o.lineups=[{team,active,waiting}] 仅公开当前席号与候补数，不提供候补算法或出场表。

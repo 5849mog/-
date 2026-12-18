@@ -1,11 +1,11 @@
-import {modeName,teamName} from './modes.mjs';
+import {modeName,teamName,scoreText} from './modes.mjs';
 import {points} from './objectives.mjs';
 
 export function modeHud(node,a,color,showMode=true){
  const {game:o,competition:c,tanks}=a;
  node.hidden=!o;
  if(!o)return;
- const caption=o.extra?'加时':c.target?'目标 '+c.target+' 分':'';
+ const caption=o.extra?(o.overtimeEnd?'加时 · 领先 1 分胜':'加时'):c.target?'目标 '+c.target+' 分':'';
  const parts=showMode?[[modeName(c)+(caption?' · '+caption:'')]]:caption?[[caption]]:[];
  if(o.wave)parts.push(['第 '+o.wave+' 波 · 存活 '+tanks.filter(t=>t.hp).length]);
  if(o.ring)parts.push(['第 '+o.ring.phase+' 圈 · '+(o.ring.shrinking?'收缩中':'安全区')]);
@@ -18,7 +18,11 @@ export function modeHud(node,a,color,showMode=true){
   if(c.mode==='relay'){
    const active=g.ids.find(i=>tanks[i].hp);
    value=active==null?'出局':(active+1)+' 号 · 候补 '+g.ids.filter(i=>tanks[i].waiting).length;
-  }else if(c.target)value=points(c,g).toFixed(Number(['control','domination','crown'].includes(c.mode)&&a.status!=='running'));
+  }else if(c.target){
+   const score=points(c,g);
+   // Never round a live score up to a target that hasn't been reached.
+   value=a.status!=='running'?scoreText(score):o.extra?Math.floor(score*10)/10:Math.floor(score);
+  }
   else value=g.ids.reduce((sum,i)=>sum+tanks[i].hp,0)+' HP';
   parts.push([teamName(c,g.id)+'  '+value,g.id]);
  }

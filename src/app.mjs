@@ -187,7 +187,7 @@ function validateSettings(){
  if(!PRESETS.some(p=>p.id===mapKey)&&!library.data.maps.some(m=>mapKey==='custom:'+m.id))mapKey='classic';
 }
 function rulesBrief(){
- write($('rulesBrief'),'先胜 '+$('wins').value+' 局 · '+$('roundTime').value+' 秒'+($('batch').disabled?'':' · '+$('batch').value+' 场'));
+ write($('rulesBrief'),(play.active==='survival'?'单次挑战':'先胜 '+$('wins').value+' 局')+' · '+$('roundTime').value+' 秒'+($('batch').disabled?'':' · '+$('batch').value+' 场'));
 }
 function selected(button,active){
  button.classList.toggle('selected',active);
@@ -984,7 +984,9 @@ function tick(aiActions){
   if(e.type==='objective')log(e.text);
   if(!arena.game&&e.type==='elimination')log((e.id+1)+'号 '+activeSeats[e.id].name+' 淘汰');
   if(e.type==='roundOver'||e.type==='matchOver'){
-   log(resultText(arena.competition,e.winner,e.winner===null?'':seatName(activeSeats,e.winner)));
+   const result=id=>resultText(arena.competition,id,id===null?'':seatName(activeSeats,id));
+   log('本局 · '+result(e.roundWinner));
+   if(e.type==='matchOver'&&arena.round>1)log('整场 · '+result(e.winner));
    const partial=series.captureRound(arena,controllers.flatMap((c,i)=>c?.failed?[i]:[]),controllers);
    if(e.type==='matchOver')saveCompletedMatch();
    else if(partial){
@@ -1011,7 +1013,7 @@ $('resetCamera').onclick=()=>watchSeat(-1);
 function updateScore(){
  const fast=fastMode();
  const state=!running?(outcome?'已结束':'准备就绪'):paused?'已暂停':fast?'评测中':
-  arena.status==='roundOver'?'局间休息':arena.status==='matchOver'?'本场结束':'对战中';
+  arena.status==='roundOver'?(arena.roundWinner===null?'平局续赛':'局间休息'):arena.status==='matchOver'?'本场结束':'对战中';
  const watch=humanId<0&&running&&!fast;
  const menu=$('cameraMode');
  menu.hidden=humanId>=0||fast||watch&&follow>=0;
@@ -1072,7 +1074,7 @@ function finish(){
  saveCompletedMatch();
  if(!series.done){launchMatch(series.nextSeed);return;}
  endSession(series.total>1?'连战完成':arena.competition?resultText(arena.competition,arena.winner,arena.winner===null?'':seatName(activeSeats,arena.winner)):arena.winner===null?'比赛平局':seatName(activeSeats,arena.winner)+' 获胜',
-  series.total>1?series.completed+' 场 · 已保存 '+savedMatches+' 场':(arena.playerCount>8?arena.playerCount+' 方':arena.score.join(' : '))+' · 共 '+arena.round+' 局');
+  series.total>1?series.completed+' 场 · 已保存 '+savedMatches+' 场':(arena.playerCount>8?arena.playerCount+' 方':'胜局 '+arena.score.join(' : '))+' · 共 '+arena.round+' 局');
  if(savedMatches!==series.completed)toast('部分档案未保存，请手动导出评测结果',true);
 }
 function loop(now){

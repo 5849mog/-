@@ -1,4 +1,4 @@
-import {labels,modeName,resultText,teamName} from './modes.mjs';
+import {labels,modeName,resultText,teamName,scoreText} from './modes.mjs';
 import {timeline} from './timeline.mjs';
 import {indexText} from './rating.mjs';
 import {ratingPanel} from './rating-view.mjs';
@@ -13,6 +13,7 @@ import {performanceRows,algorithmRows,orderedSeats,decimal,percent,seconds,round
 // Build charts only on demand. Opening a report never starts a second simulation.
 const metrics={
  ...Object.fromEntries(Object.entries(labels).map(([k,name])=>[k,[name,'当前玩法的实测数据。'] ])),
+ objectivePoints:[labels.objectivePoints,'本局或所选局次的个人积分。',scoreText],
  index:['综合指数','满分 100。对抗局已登场席位平均 50 分，生存按挑战表现计分。点击选手后展开综合指数，查看各项得分。',indexText],
  winRate:['胜局率','胜局数 ÷ 参赛席次，平局计入分母。',percent],
  accuracy:['命中率','命中对手次数 ÷ 射击次数。未开火显示 —。',percent],
@@ -66,8 +67,8 @@ export function showReport(matches,onClose){
   ];
   if(p.fields){
    if(match.competition.teams)items.unshift(['队伍',teamName(match.competition,rounds[0].game.sides[i])]);
-   if(round&&match.competition.mode!=='survival')items.unshift(['本方成绩',decimal(round.game.scores[i])]);
-   items.unshift(...p.fields.filter(k=>k!=='alive'&&k!=='assists').map(k=>[labels[k],decimal(p[k])]));
+   if(round&&match.competition.mode!=='survival')items.unshift(['本方成绩',scoreText(round.game.scores[i])]);
+   items.unshift(...p.fields.filter(k=>k!=='alive'&&k!=='assists').map(k=>[labels[k],k==='objectivePoints'?scoreText(p[k]):decimal(p[k])]));
   }
   if(!grouped&&p.winRate!=null)items.push(['胜局率',percent(p.winRate)]);
   if(p.against){
@@ -155,7 +156,7 @@ export function showReport(matches,onClose){
   const result=round||match;
   write($('reportSummary'),allGames?match.map+' · '+matches.length+' 场'+(matches.some(m=>m.partial)?'（含未完赛）':'')+' · '+rounds.length+' 局':
    modeName(match.competition)+' · '+match.map+' · '+seconds(result.ticks*DT)+' · '+
-   (result.partial?'未完赛':resultText(match.competition,result.winner,result.winner===null?'':seatName(match.seats,result.winner)))+(round||individual.length>8?'':' · '+match.score.join(' : ')));
+   (round?'本局 ':'')+(result.partial?'未完赛':resultText(match.competition,result.winner,result.winner===null?'':seatName(match.seats,result.winner)))+(round||individual.length>8?'':' · 胜局 '+match.score.join(' : ')));
   refreshRows();
  }
  function changeMatch(){

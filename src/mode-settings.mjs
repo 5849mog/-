@@ -30,10 +30,11 @@ export function modeSettings({size,roster,apply,resize,error}){
   select.value=active;
   const spec=modes[active];
   $('playerCount').min=active==='survival'?1:2;
-  $('modeHelp').textContent=spec.help+(spec.target?' 先达目标或限时领先胜，并列加时 10 秒。':'');
+  $('modeHelp').textContent=spec.help+(spec.target?' 达标或到时并列，加时最多 10 秒。领先 1 分即胜，到时比精确分。':'');
   $('shuffleRelay').hidden=active!=='relay';
   $('modeReset').hidden=!config;
   $('wins').disabled=active==='survival';
+  $('drawRule').hidden=active==='survival';
   $('teamChoice').hidden=!spec.teams;
   $('teamPlay').checked=!!config?.teams;
   $('teamSetup').hidden=!config?.teams;

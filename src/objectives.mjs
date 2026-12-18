@@ -1,4 +1,4 @@
-import {side,statsByMode} from './modes.mjs';
+import {side,statsByMode,matchFinished,OVERTIME_SECONDS} from './modes.mjs';
 import {reachableSites,travelClear} from './navigation.mjs';
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const pos=({x,y})=>({x,y});
@@ -269,10 +269,9 @@ function end(a,g){
  const o=a.game,c=a.competition;
  a.roundWinner=g?.ids[0]??null;
  if(g)for(const i of g.ids)a.score[i]++;
- const reached=g&&a.score[g.ids[0]]>=a.rules.roundsToWin;
- const done=reached||a.round>=a.rules.maxRounds||a.rules.roundsToWin===1||c.mode==='survival';
- a.status=done?'matchOver':'roundOver';
  const high=o.groups.reduce((v,x)=>Math.max(v,a.score[x.ids[0]]),0);
+ const done=matchFinished(c.mode,a.settlementVersion,high,a.round,a.rules);
+ a.status=done?'matchOver':'roundOver';
  const leaders=o.groups.filter(x=>a.score[x.ids[0]]===high);
  a.winner=done&&high&&leaders.length===1?leaders[0].ids[0]:null;
  a.events.push({type:a.status,winner:done?a.winner:a.roundWinner,roundWinner:a.roundWinner,score:[...a.score]});
@@ -297,14 +296,33 @@ export function advanceGame(a){
   for(const g of o.groups)g.score=g.ids.reduce((v,i)=>v+(tanks[i].waiting?a.rules.health:tanks[i].hp),0);
   if(!timeout&&o.groups.filter(g=>g.score>0).length>1)return;
  }
- const high=o.groups.reduce((v,g)=>Math.max(v,g.score),0);
- if(c.target&&!timeout&&high<c.target*scale(c))return;
- const leaders=o.groups.filter(g=>g.score===high);
- if(c.target&&leaders.length>1&&k<(a.rules.roundTime+10)*60){
-  if(!o.extra){o.extra=10;mark(a,'加时 · 领先即胜');}
-  return;
+ // Rank sides, not seats. Internal scores are integer ticks for timed goals.
+ let high=-1,second=-1,leader=null;
+ for(const group of o.groups){
+  if(group.score>high){second=high;high=group.score;leader=group;}
+  else if(group.score>second)second=group.score;
  }
- end(a,high&&leaders.length===1?leaders[0]:null);
+ if(c.target){
+  const unit=scale(c);
+  if(!timeout&&high<c.target*unit)return;
+  if(a.settlementVersion===1){
+   // Old replays need the original event text, deadline and sudden death.
+   if(high===second&&k<(a.rules.roundTime+10)*60){
+    if(!o.extra){o.extra=10;mark(a,'加时 · 领先即胜');}
+    return;
+   }
+  }else if(o.overtimeEnd!=null){
+   // Apply this frame's scores before settling the last tick. The deadline
+   // never moves, even when the lead changes or a second tie occurs.
+   if(k<o.overtimeEnd&&high-second<unit)return;
+  }else if(high===second){
+   o.extra=OVERTIME_SECONDS;
+   o.overtimeEnd=k+OVERTIME_SECONDS*60;
+   mark(a,'加时 · 领先 1 分即胜');
+   return;
+  }
+ }
+ end(a,high>0&&high>second?leader:null);
 }
 export function gameSummary(a){
  const {competition:c,game:o,tanks}=a;

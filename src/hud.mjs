@@ -1,6 +1,5 @@
 import {modeName} from './modes.mjs';
 import {modeHud} from './mode-view.mjs';
-import {DT} from './engine.mjs';
 import {seatColor} from './render.mjs';
 
 const $=id=>document.getElementById(id);
@@ -47,7 +46,7 @@ export class MatchHud {
    for(const row of this.rows){board.append(row.card);stats.append(row.stats);}
   }
   modeHud($('objectiveHud'),arena,seatColor,false);
-  const seconds=Math.max(0,Math.ceil(arena.rules.roundTime+(arena.game?.extra||0)-arena.roundTick*DT));
+  const seconds=Math.ceil(arena.timeLeft);
   write($('timer'),fast?'--:--':pad(Math.floor(seconds/60))+':'+pad(seconds%60));
   write($('round'),fast?'':'第 '+arena.round+' 局');
   write($('state'),state);

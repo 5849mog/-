@@ -2,7 +2,7 @@
  * Ricochet Lab — deterministic, DOM-independent simulation.
  * Coordinate system: +x right, +y down; angles in radians, clockwise.
  */
-import {competition} from './modes.mjs';
+import {competition,matchFinished,SETTLEMENT_VERSION} from './modes.mjs';
 import {startGame,advanceGame,objectiveState} from './objectives.mjs';
 import {fitArena} from './spawns.mjs';
 import {validateMap, presetMap} from "./maps.mjs";
@@ -125,8 +125,10 @@ function nearbyTanks(tanks,r,width){
  };
 }
 export class Arena {
-  constructor({seed=1,rules={},playerCount=2,map=null,spawnOffset=0,competition:config=null}={}) {
+  constructor({seed=1,rules={},playerCount=2,map=null,spawnOffset=0,competition:config=null,settlementVersion=SETTLEMENT_VERSION}={}) {
     if(!Number.isSafeInteger(playerCount)||playerCount<(config?.mode==='survival'?1:2))throw new RangeError("参赛人数必须为至少 2 的整数");
+    if(![1,SETTLEMENT_VERSION].includes(settlementVersion))throw new RangeError('不支持的结算规则版本');
+    this.settlementVersion=settlementVersion;
     this.playerCount=playerCount;this.competition=competition(config,playerCount);
     const offset=Number(spawnOffset);this.spawnOffset=Number.isFinite(offset)?((Math.trunc(offset)%playerCount)+playerCount)%playerCount:0;
     this.rules={...RULES,...rules};
@@ -158,6 +160,10 @@ export class Arena {
     if(this.competition)startGame(this);
   }
   nextRound(){if(this.status==='roundOver')this.startRound();}
+  get timeLeft(){
+    if(this.game?.overtimeEnd!=null)return Math.max(0,this.game.overtimeEnd-this.roundTick)*DT;
+    return Math.max(0,this.rules.roundTime+(this.game?.extra||0)-this.roundTick*DT);
+  }
   snapshot(id){
     const copy=t=>({...t,radius:this.rules.tankRadius,alive:t.hp>0});
     const self=this.tanks[id];
@@ -173,7 +179,7 @@ export class Arena {
     return {apiVersion:VERSION,mode:this.competition?.mode??'classic',
       ...(this.game?{objective:objectiveState(this,id),allies:this.tanks.filter(t=>t.team===self.team&&t.id!==id&&!t.waiting).map(copy)}:{}),tick:this.tick,roundTick:this.roundTick,dt:DT,round:this.round,
       playerCount:this.playerCount,aliveCount:this.tanks.filter(t=>t.hp>0).length,
-      timeLeft:Math.max(0,this.rules.roundTime+(this.game?.extra||0)-this.roundTick*DT),seed:this.map.seed,
+      timeLeft:this.timeLeft,seed:this.map.seed,
       map:{name:this.map.name,width:this.map.width,height:this.map.height,walls:this.map.walls.map(w=>({...w})),spawns:this.map.spawns.map(p=>({...p}))},
       rules:{...this.rules},self:copy(self),opponent:nearest?copy(nearest):{...copy(self),id:-1,hp:0,alive:false},opponents:opponents.map(copy),
       tanks:(this.competition?.mode==='relay'?this.tanks.filter(t=>!t.waiting):this.tanks).map(copy),bullets:this.bullets.map(b=>({...b})),score:[...this.score]};
@@ -258,9 +264,8 @@ export class Arena {
       const hpMax=this.tanks.reduce((max,t)=>Math.max(max,t.hp),0),leaders=this.tanks.filter(t=>t.hp===hpMax&&t.hp>0);
       const winner=leaders.length===1?leaders[0].id:null;
       this.roundWinner=winner;if(winner!==null)this.score[winner]++;
-      const reached=winner!==null&&this.score[winner]>=r.roundsToWin;
-      this.status=reached||this.round>=r.maxRounds?'matchOver':'roundOver';
       const high=this.score.reduce((max,n)=>Math.max(max,n),0),scoreLeaders=this.score.flatMap((v,i)=>v===high?[i]:[]);
+      this.status=matchFinished('classic',this.settlementVersion,high,this.round,r)?'matchOver':'roundOver';
       this.winner=this.status==='matchOver'&&scoreLeaders.length===1?scoreLeaders[0]:null;
       this.events.push({type:this.status,winner:this.status==='matchOver'?this.winner:winner,roundWinner:winner,score:[...this.score]});
     }

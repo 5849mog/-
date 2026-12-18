@@ -1,4 +1,4 @@
-import {validCompetition,validGame,validBook,won} from './modes.mjs';
+import {matchFinished,SETTLEMENT_VERSION,OVERTIME_SECONDS,validCompetition,validGame,validBook,won} from './modes.mjs';
 import {validLineups,mergeLineups} from './lineups.mjs';
 import {validEvaluation} from './evaluation.mjs';
 import {customKey,resolveVersion,validVersions,versionOf,updatedVersion,switchVersion,credit} from './versions.mjs';
@@ -71,19 +71,23 @@ function validHistory(input){
  const vec=v=>Array.isArray(v)&&v.length===n?v.map(count):Array(n).fill(0);
  const rounds=Array.isArray(input.rounds)?input.rounds.slice(0,15).filter(r=>r&&typeof r==='object').map(r=>({round:count(r.round),seed:Number(r.seed)>>>0,winner:validWinner(r.winner),ticks:count(r.ticks),hp:vec(r.hp),shots:vec(r.shots),hits:vec(r.hits),kills:vec(r.kills),...roundDetails(r,n,c)})):[];
  const row={id:clean(input.id,100)||uuid(),date:timestamp(input.date),map:clean(input.map,60),mapKey:clean(input.mapKey,120),seed:input.seed===undefined||input.seed===null?null:Number(input.seed)>>>0,spawnOffset:count(input.spawnOffset)%n,roundTime:count(input.roundTime),roundsToWin:count(input.roundsToWin),ticks:count(input.ticks),rounds,winner:validWinner(input.winner),score:vec(input.score),seats:input.seats.map(s=>({key:clean(s?.key,120),name:clean(s?.name,60),...(Number.isSafeInteger(s?.revision)&&s.revision>0?{revision:s.revision}:{})}))};
+ if('settlementVersion' in input){
+  if(!c||input.settlementVersion!==SETTLEMENT_VERSION)return null;
+  row.settlementVersion=input.settlementVersion;
+ }
  if(c){
   row.competition=structuredClone(c);
   const scores=Array(n).fill(0);
   if(!rounds.length||row.ticks!==rounds.reduce((v,r)=>v+r.ticks,0)||
    ![1,3,5].includes(row.roundsToWin)||![30,60,95,150].includes(row.roundTime))return null;
   for(const [i,r] of rounds.entries()){
-   if(!r.game||r.round!==i+1||!r.ticks||r.ticks>(row.roundTime+(c.target?10:0))*60||
+   if(!r.game||r.round!==i+1||!r.ticks||r.ticks>(row.roundTime+(c.target?OVERTIME_SECONDS:0))*60||
       r.hp.some(v=>v>RULES.health)||scores.some(v=>v>=row.roundsToWin))return null;
    scores.forEach((_,j)=>{if(won(c,j,r.winner))scores[j]++;});
   }
   const high=Math.max(...scores),first=scores.indexOf(high);
   const winner=high&&!scores.some((v,i)=>v===high&&!won(c,i,first))?first:null;
-  const done=high>=row.roundsToWin||rounds.length===RULES.maxRounds||row.roundsToWin===1||c.mode==='survival';
+  const done=matchFinished(c.mode,row.settlementVersion??1,high,rounds.length,{roundsToWin:row.roundsToWin,maxRounds:RULES.maxRounds});
   if(done===!!input.partial||row.winner!==(done?winner:null)||scores.some((v,i)=>v!==row.score[i]))return null;
  }
  if(input.evaluationId){
@@ -254,7 +258,7 @@ export class Library {
   if(previous){
    if(!previous.partial||row.rounds.length<=previous.rounds.length)return;
    if(!sameData(previous.competition,row.competition)||!sameData(previous.seats,row.seats)||!sameData(previous.rounds,row.rounds.slice(0,previous.rounds.length))||
-    ['seed','mapKey','spawnOffset','roundTime','roundsToWin'].some(k=>previous[k]!==row[k]))throw new Error('对局记录与已保存的小局不一致');
+    ['seed','mapKey','spawnOffset','roundTime','roundsToWin','settlementVersion'].some(k=>previous[k]!==row[k]))throw new Error('对局记录与已保存的小局不一致');
   }
   if(row.replay)row.replay.highlights??=highlightReel(row);
   const algorithms=row.partial||row.competition?this.data.algorithms:this.data.algorithms.map(a=>credit(a,row.seats,row.winner));

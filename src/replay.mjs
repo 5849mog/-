@@ -1,5 +1,5 @@
 import {gameSummary} from './objectives.mjs';
-import {resultText} from './modes.mjs';
+import {resultText,OVERTIME_SECONDS,SETTLEMENT_VERSION} from './modes.mjs';
 import {Arena,DT,RULES} from './engine.mjs';
 import {validateMap} from './maps.mjs';
 
@@ -25,10 +25,11 @@ export class Recorder{
 }
 export function validReplay(m){
  const r=m.replay,n=m.seats.length;
+ if(m.settlementVersion!==undefined&&m.settlementVersion!==SETTLEMENT_VERSION)return false;
  if(!r||r.format!==1||!Array.isArray(r.changes)||r.changes.length>500000||
    !m.rounds.length||!m.ticks||m.seed===null||m.ticks!==m.rounds.reduce((v,x)=>v+x.ticks,0)||
    !m.roundTime||m.roundTime>150||!m.roundsToWin||m.roundsToWin>5||
-   !m.rounds.every(x=>x.ticks>0&&x.ticks<=(m.roundTime+(m.competition?.target?10:0))*60&&x.impacts))return false;
+   !m.rounds.every(x=>x.ticks>0&&x.ticks<=(m.roundTime+(m.competition?.target?OVERTIME_SECONDS:0))*60&&x.impacts))return false;
  if(r.map!==null){try{validateMap(r.map);}catch{return false;}}
  let time=-1,seat=-1;
  for(const c of r.changes){
@@ -74,7 +75,7 @@ export class Playback{
  }
  reset(){
   const m=this.match;
-  this.arena=new Arena({competition:m.competition,seed:m.seed,map:m.replay.map,playerCount:m.seats.length,spawnOffset:m.spawnOffset,
+  this.arena=new Arena({settlementVersion:m.competition?(m.settlementVersion??1):SETTLEMENT_VERSION,competition:m.competition,seed:m.seed,map:m.replay.map,playerCount:m.seats.length,spawnOffset:m.spawnOffset,
    rules:{roundTime:m.roundTime,roundsToWin:m.roundsToWin,...(m.evaluationId?{maxRounds:1}:{})}});
   this.actions=Array(m.seats.length);this.cursor=0;
  }
