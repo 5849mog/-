@@ -3,6 +3,7 @@ import {createLeaderboard} from './leaderboard.mjs';
 import {identity} from './analysis.mjs';
 import {historyRatings,indexText,scoreRounds,INDEX_VERSION,sampleLabel} from './rating.mjs';
 import {showEvaluation,showVersions,showInsights} from './lab-view.mjs';
+import {cameraControls} from './camera-controls.mjs';
 import {Recorder} from './replay.mjs';
 import {showReplay} from './replay-view.mjs';
 import {$,element,button,option,seatName,download} from './ui.mjs';
@@ -42,8 +43,8 @@ const defaultSeat=i=>i===0?'human':['bank','pursuit','guard'][(i-1)%3];
 const pageSize=10;
 let seatPage=0,spawnOffset=0;
 let moveThreshold=.09,aimThreshold=.18;
-const preferences=['stickSide','stickSize','stickZone','aimMode','motion'];
-const settingIds=['seed','wins','speed','roundTime','batch',...preferences];
+const preferences=['stickSide','stickSize','stickZone','aimMode','motion','autoSlow'];
+const settingIds=['seed','wins','speed','roundTime','batch','cameraMode',...preferences];
 function applyControls(){
  const c=$('touchControls');
  c.classList.toggle('right-hand',$('stickSide').value==='right');
@@ -80,6 +81,7 @@ const canvas=$('arena'),hud=new MatchHud();
 const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
 const resets=[];
 let camera=null,follow=-1;
+const lens=cameraControls(canvas,$('liveZoom'),redraw);
 let focused=false,scheduled=false,dirty=true,lastDetails=0,lastRefresh=0;
 let lastControllers=[],outcome='';
 const fastMode=()=>running&&!paused&&humanId<0&&$('speed').value==='max';
@@ -126,7 +128,7 @@ function mapInfo(key){
  const p=PRESETS.find(x=>x.id===key)||PRESETS[0];return {name:p.name,map:p,description:p.description};
 }
 function persistSettings(){
- attempt(()=>library.settings({modeBook:play.remember(),playerCount,seats,mapKey,...(spawnOffset?{spawnOffset}:{}),...(savedAllocation?{allocation:savedAllocation}:{}),seed:$('seed').value,wins:$('wins').value,speed:$('speed').value,...Object.fromEntries(preferences.map(k=>[k,$(k).value])),roundTime:$('roundTime').value,batch:$('batch').value}),e=>toast(e.message,true));
+ attempt(()=>library.settings({modeBook:play.remember(),playerCount,seats,mapKey,...(spawnOffset?{spawnOffset}:{}),...(savedAllocation?{allocation:savedAllocation}:{}),seed:$('seed').value,wins:$('wins').value,speed:$('speed').value,cameraMode:$('cameraMode').value,...Object.fromEntries(preferences.map(k=>[k,$(k).value])),roundTime:$('roundTime').value,batch:$('batch').value}),e=>toast(e.message,true));
 }
 const available=k=>k==='human'||Object.hasOwn(botInfo,k)||library.data.algorithms.some(a=>'custom:'+a.id===k);
 const lineupPick=$('lineupPick');
@@ -375,7 +377,11 @@ for(const id of settingIds)$(id).onchange=()=>{
  if(preferences.includes(id)){applyControls();persistSettings();redraw();return;}
  if(id==='speed')updateSpeedAvailability();
  persistSettings();
+ if(id==='cameraMode'){
+  follow=-1;lens.reset();updateScore();redraw();return;
+ }
  if(id==='speed'){
+  lens.reset();
   acc=0;refresh();redraw();
   if(running&&humanId>=0)canvas.focus({preventScroll:true});
  }else{rulesBrief();previewIdle();}
@@ -734,7 +740,8 @@ $('importReplay').onclick=()=>$('replayFile').click();
 $('replayFile').onchange=async()=>{
  try{
   const text=await readFile($('replayFile').files[0],64*1024*1024);
-  showReplay(readReplay(JSON.parse(text)));
+  const raw=JSON.parse(text);
+  showReplay(readReplay(raw),{reel:raw.watch==='highlights'});
  }catch(e){toast('无法打开回放 · '+e.message,true);}
  finally{$('replayFile').value='';}
 };
@@ -743,6 +750,7 @@ function openReport(matches){
   if(currentView==='historyView'&&archive.stale())renderHistory();
  });
 }
+$('watchHighlights').onclick=()=>showReplay(series.reports[0],{reel:true});
 $('reviewMatch').onclick=$('lastReport').onclick=()=>openReport(series.reports);
 $('closeReport').onclick=()=>$('report').close();
 const backupDialog=$('backupDialog');
@@ -829,6 +837,7 @@ $('exportSeries').onclick=()=>{
  download('ricochet-series.json',JSON.stringify({completed:series.completed,total:series.total,indexVersion:INDEX_VERSION,standings,matches},null,2));
 };
 function launchMatch(seed){
+ lens.reset();
  disposeControllers();clearInput();effects=[];matchRecorded=false;outcome='';lastControllers=[];hud.reset();
  activeSeats=series.config.seats;humanId=activeSeats.findIndex(s=>s.kind==='human');
  arena=new Arena({competition:series.config.competition,seed,playerCount:activeSeats.length,map:series.config.map,rules:series.config.rules,spawnOffset:series.nextSpawnOffset});
@@ -958,15 +967,19 @@ function tick(aiActions){
 function watchSeat(id){
  if(humanId>=0||fastMode()||!running)return;
  follow=id===follow?-1:id;
+ if(follow<0)$('cameraMode').value='wide';
  updateScore();redraw();
 }
-canvas.onclick=e=>{if(humanId<0&&running&&!fastMode())watchSeat(pickSeat(canvas,camera,arena.tanks,e));};
+canvas.onclick=e=>{if(humanId<0&&running&&!fastMode()&&!lens.dragged)watchSeat(pickSeat(canvas,camera,arena.tanks,e));};
 $('resetCamera').onclick=()=>watchSeat(-1);
 function updateScore(){
  const fast=fastMode();
  const state=!running?(outcome?'已结束':'准备就绪'):paused?'已暂停':fast?'评测中':
   arena.status==='roundOver'?'局间休息':arena.status==='matchOver'?'本场结束':'对战中';
  const watch=humanId<0&&running&&!fast;
+ const menu=$('cameraMode');
+ menu.hidden=humanId>=0||fast||watch&&follow>=0;
+ lens.change(watch&&follow<0?menu.value:null);
  $('resetCamera').hidden=!watch||follow<0;
  if(watch&&follow>=0)write($('resetCamera'),(follow+1)+' 号 · 返回全景');
  hud.update(arena,activeSeats,running?controllers:lastControllers,state,fast,watch?watchSeat:null,watch?follow:-1);
@@ -981,6 +994,7 @@ function refresh(){
  write($('configTitle'),running?'下次开局设置':'对局设置');
  const hasReport=!!(series?.completed||series?.partial);
  $('reviewMatch').hidden=!outcome||!hasReport;
+ $('watchHighlights').hidden=!outcome||series?.reports.length!==1||!series.reports[0].replay;
  $('openEval').disabled=running;
  $('lastReport').hidden=!!outcome||running||!hasReport;
  $('overlay').hidden=!outcome&&!fast;
@@ -1036,6 +1050,9 @@ function loop(now){
    roundDelay-=elapsed;if(roundDelay<=0){if(arena.status==='matchOver')finish();else{arena.nextRound();if(arena.game)syncControllers();gate.reset();effects=[];log('第 '+arena.round+' 局开始');}acc=0;}
   }else if(controllers.every(c=>!c||c.ready||c.failed)){
    let speed=Number($('speed').value);if(!Number.isFinite(speed)||humanId>=0&&speed>4)speed=1;
+   if(!maxSpeed&&humanId<0&&currentView==='arenaView'){
+    speed*=lens.speed(now,speed===1&&$('autoSlow').value==='auto'&&!$('replayDialog').open);
+   }
    acc=maxSpeed?DT*240:Math.min(DT*24,acc+elapsed*speed);
    const budget=performance.now()+(maxSpeed?10:7);let steps=0;
    while(acc>=DT&&steps++<240&&arena.status==='running'&&performance.now()<budget){
@@ -1052,8 +1069,10 @@ function loop(now){
  if(currentView==='arenaView'){
   const fast=fastMode();
   if(dirty||(!fast&&changed)){
-   const zoom=humanId<0&&running&&follow>=0;
-   camera=renderArena(canvas,arena,effects,zoom?follow:humanId,zoom);dirty=false;
+   const watching=humanId<0&&running&&!fast;
+   const zoom=watching&&follow>=0;
+   const views=watching&&!zoom?lens.views(arena,now):null;
+   camera=renderArena(canvas,arena,effects,zoom?follow:humanId,zoom,views,watching&&lens.slow&&!paused);dirty=false;
   }
   if(running&&!paused){
    if(!fast&&(round!==arena.round||now-lastRefresh>=150||(arena.status!=='running'&&changed))){

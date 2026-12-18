@@ -698,3 +698,22 @@ body:has(dialog[open]){overflow:hidden}
  #modeLeaders div {flex-direction:column;gap:2px}
  .objective-hud {padding:6px 10px;gap:12px;font-size:12px}
 }
+
+/* Spectator controls share the transport row and leave the map unobstructed. */
+#cameraMode{width:120px}
+.camera-tools,.director-row,.reel-row{display:flex;gap:6px;align-items:center}
+.camera-tools button{min-width:38px;padding:0;font-size:18px}
+#arena.free-camera,#replayCanvas.free-camera{touch-action:none;cursor:grab}
+#arena.free-camera:active,#replayCanvas.free-camera:active{cursor:grabbing}
+.director-row select,.reel-row select{min-width:0;flex:1}
+#playReel[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--tint)}
+.reel-row{margin-top:8px;padding:6px 8px;background:var(--tint);border-radius:10px}
+.reel-row select{background-color:transparent;border-color:transparent;color:var(--accent)}
+.reel-row option{background:var(--panel);color:var(--text)}
+@media(max-width:640px){
+ #cameraMode{width:107px;order:4;margin-left:0}
+ #liveZoom{order:5}
+ .director-row{flex-wrap:wrap}
+ .director-row #jumpEvent{flex-basis:100%;order:4}
+ .camera-tools button{min-height:42px}
+}

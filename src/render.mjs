@@ -79,18 +79,23 @@ export function pickSeat(canvas,camera,tanks,event){
  if(!camera)return -1;
  const rect=canvas.getBoundingClientRect();
  if(!rect.width||!rect.height)return -1;
- const x=camera.x+(event.clientX-rect.left)*camera.w/rect.width;
- const y=camera.y+(event.clientY-rect.top)*camera.h/rect.height;
- let best=Math.max(26,18*camera.w/rect.width),id=-1;
+ const u=(event.clientX-rect.left)/rect.width,v=(event.clientY-rect.top)/rect.height;
+ const pane=camera.panes?.find(p=>u>=p.left&&v>=p.top&&u<=p.left+p.width&&v<=p.top+p.height);
+ if(camera.panes&&!pane)return -1;
+ const view=pane?.view??camera;
+ const x=view.x+(u-(pane?.left??0))*view.w/(pane?.width??1);
+ const y=view.y+(v-(pane?.top??0))*view.h/(pane?.height??1);
+ let best=Math.max(26,18*view.w/(rect.width*(pane?.width??1))),id=-1;
  for(const t of tanks){
-  if(t.waiting)continue;
+  if(t.waiting||t.respawn||t.hp===0)continue;
+  if(t.x<view.x||t.x>view.x+view.w||t.y<view.y||t.y>view.y+view.h)continue;
   const d=Math.hypot(t.x-x,t.y-y);
   if(d<best){best=d;id=t.id;}
  }
  return id;
 }
-export function renderArena(canvas,arena,effects,humanId=-1,follow=false){
- const {map,tanks,bullets}=arena;
+export function renderArena(canvas,arena,effects,humanId=-1,follow=false,views=null,slow=false){
+ const {map,tanks}=arena;
  // Render at display resolution, capped to avoid huge allocations on high-DPI mobile devices.
  const ratio=map.width/map.height;
  if(canvas.style.aspectRatio!==map.width+' / '+map.height){
@@ -104,7 +109,7 @@ export function renderArena(canvas,arena,effects,humanId=-1,follow=false){
  const w=map.width/zoom,h=map.height/zoom;
  const left=focus?Math.max(0,Math.min(map.width-w,focus.x-w/2)):0;
  const top=focus?Math.max(0,Math.min(map.height-h,focus.y-h/2)):0;
- const unit=w/display;
+
  const height=Math.round(width*map.height/map.width);
  if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
 
@@ -114,12 +119,41 @@ export function renderArena(canvas,arena,effects,humanId=-1,follow=false){
   const bg=typeof OffscreenCanvas!=='undefined'?new OffscreenCanvas(width,height):document.createElement('canvas');bg.width=width;bg.height=height;
   const bctx=bg.getContext('2d');bctx.setTransform(sx,0,0,sy,0,0);drawMap(bctx,map);cache={map,width,height,bg};backgrounds.set(canvas,cache);
  }
- ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(cache.bg,left*sx,top*sy,w*sx,h*sy,0,0,width,height);ctx.setTransform(sx*zoom,0,0,sy*zoom,-left*sx*zoom,-top*sy*zoom);
+ const split=views?.length===2,horizontal=split&&ratio>=1;
+ const panes=[];
+ for(const [i,view] of (views??[{x:left,y:top,w,h}]).entries()){
+  const pw=horizontal ? .5 : 1,ph=split&&!horizontal ? .5 : 1;
+  const x=horizontal?i*pw:0,y=split&&!horizontal?i*ph:0;
+  panes.push({view,left:x,top:y,width:pw,height:ph});
+  ctx.save();ctx.setTransform(1,0,0,1,0,0);
+  const dx=x*width,dy=y*height,dw=pw*width,dh=ph*height;
+  if(split){ctx.beginPath();ctx.rect(dx,dy,dw,dh);ctx.clip();}
+  ctx.drawImage(cache.bg,view.x*sx,view.y*sy,view.w*sx,view.h*sy,dx,dy,dw,dh);
+  ctx.setTransform(dw/view.w,0,0,dh/view.h,dx-view.x*dw/view.w,dy-view.y*dh/view.h);
+  drawAction(ctx,arena,effects,humanId,focus,view,view.w/(display*pw));
+  ctx.restore();
+ }
+ if(split){
+  ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#0b0e13';
+  if(horizontal)ctx.fillRect(width/2-2,0,4,height);
+  else ctx.fillRect(0,height/2-2,width,4);
+  ctx.restore();
+ }
+ if(slow){
+  ctx.save();ctx.setTransform(width/display,0,0,width/display,0,0);
+  ctx.fillStyle='#0b0e13e0';ctx.fillRect(8,8,49,22);
+  ctx.fillStyle='#c4f878';ctx.font='bold 12px system-ui';ctx.textAlign='center';
+  ctx.fillText('0.4×',32,24);ctx.restore();
+ }
+ return split?{panes}:panes[0].view;
+}
+function drawAction(ctx,arena,effects,humanId,focus,{x:left,y:top,w,h},unit){
+ const {map,tanks,bullets}=arena;
  if(arena.game)drawObjectives(ctx,arena,seatColor,unit);
  // Omit overlapping numbers when a whole arena is scaled down on a small screen.
  const dense=tanks.length>5&&65/unit<7*String(tanks.length).length+4;
  for(const t of tanks){
-  if(focus&&(t.x<left-45||t.x>left+w+45||t.y<top-45||t.y>top+h+45))continue;
+  if((t.x<left-45||t.x>left+w+45||t.y<top-45||t.y>top+h+45))continue;
   if(t.waiting||t.respawn)continue;
   const col=seatColor(t.team??t.id);
   const detail=!dense&&unit<=1.8;
@@ -153,7 +187,7 @@ export function renderArena(canvas,arena,effects,humanId=-1,follow=false){
   }
  }
  for(const b of bullets){
-  if(focus&&(b.x<left-24||b.x>left+w+24||b.y<top-24||b.y>top+h+24))continue;
+  if((b.x<left-24||b.x>left+w+24||b.y<top-24||b.y>top+h+24))continue;
   ctx.strokeStyle=seatColor(tanks[b.owner]?.team??b.owner)+'77';ctx.lineWidth=Math.max(2,unit);ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(b.x-b.vx*.035,b.y-b.vy*.035);ctx.stroke();ctx.fillStyle=seatColor(tanks[b.owner]?.team??b.owner);ctx.beginPath();ctx.arc(b.x,b.y,Math.max(3.5,1.6*unit),0,Math.PI*2);ctx.fill();}
  const player=tanks[humanId];
  if((focus||tanks.length>5)&&player?.hp>0){
@@ -162,5 +196,5 @@ export function renderArena(canvas,arena,effects,humanId=-1,follow=false){
   ctx.strokeStyle='#fff';ctx.lineWidth=2*unit;ctx.stroke();
  }
  for(const e of effects){ctx.globalAlpha=e.life/.34;ctx.strokeStyle=e.color;ctx.lineWidth=3;ctx.beginPath();ctx.arc(e.x,e.y,8+(1-e.life/.34)*35,0,Math.PI*2);ctx.stroke();ctx.globalAlpha=1;}
- return {x:left,y:top,w,h};
+
 }

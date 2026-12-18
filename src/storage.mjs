@@ -2,6 +2,7 @@ import {validCompetition,validGame,validBook,won} from './modes.mjs';
 import {validLineups,mergeLineups} from './lineups.mjs';
 import {validEvaluation} from './evaluation.mjs';
 import {validVersions,versionOf,updatedVersion,switchVersion,credit} from './versions.mjs';
+import {highlightReel,validReel} from './director.mjs';
 import {validReplay} from './replay.mjs';
 import {validAllocation} from './allocation.mjs';
 import {RULES} from './engine.mjs';
@@ -100,13 +101,17 @@ function validHistory(input){
    row.ticks!==rounds.reduce((t,r)=>t+r.ticks,0))return null;
   row.partial=true;
  }
- if(input.replay&&validReplay({...row,replay:input.replay}))row.replay=structuredClone(input.replay);
+ if(input.replay&&validReplay({...row,replay:input.replay})){
+  row.replay=structuredClone(input.replay);
+  if(Object.hasOwn(row.replay,'highlights')&&!validReel(row,row.replay.highlights))delete row.replay.highlights;
+ }
  return row;
 }
-export function replayFile(match){
+export function replayFile(match,reel=false){
  const row=validHistory(match);
  if(!row?.replay)throw new Error('这场比赛没有完整回放');
- return JSON.stringify({type:'ricochet-replay',match:row});
+ if(reel)row.replay.highlights??=highlightReel(row);
+ return JSON.stringify({type:'ricochet-replay',match:row,...(reel?{watch:'highlights'}:{})});
 }
 export function readReplay(raw){
  if(raw?.type!=='ricochet-replay'||!raw.match?.replay)throw new Error('请选择比赛回放文件');
@@ -160,7 +165,7 @@ export function validateBackup(raw){
   if(!Array.isArray(raw[key]))throw new Error('备份缺少必要数据，请重新导出完整备份');
   if(overflow(key,raw[key]))throw new Error('备份超出本版本容量，已取消恢复');
  }
- const prefs={stickSide:['left','right'],stickZone:['normal','light','wide'],stickSize:['normal','small','large'],aimMode:['auto','manual'],motion:['system','quiet']};
+ const prefs={stickSide:['left','right'],stickZone:['normal','light','wide'],stickSize:['normal','small','large'],aimMode:['auto','manual'],motion:['system','quiet'],cameraMode:['wide','director','split','free'],autoSlow:['auto','off']};
  for(const [key,choices] of Object.entries(prefs)){
   if(key in settings&&!choices.includes(settings[key]))throw new Error('备份中的操作偏好无效');
  }
@@ -250,6 +255,7 @@ export class Library {
    if(!sameData(previous.competition,row.competition)||!sameData(previous.seats,row.seats)||!sameData(previous.rounds,row.rounds.slice(0,previous.rounds.length))||
     ['seed','mapKey','spawnOffset','roundTime','roundsToWin'].some(k=>previous[k]!==row[k]))throw new Error('对局记录与已保存的小局不一致');
   }
+  if(row.replay)row.replay.highlights??=highlightReel(row);
   const algorithms=row.partial||row.competition?this.data.algorithms:this.data.algorithms.map(a=>credit(a,row.seats,row.winner));
   const next={...this.data,algorithms};
   const candidates=[row,...this.data.history.filter(h=>h.id!==row.id)];
@@ -268,7 +274,7 @@ export class Library {
   const budgets=[1500000,420000];
   const history=kept.map(h=>{
    if(!h.replay)return h;
-   const size=h.replay.changes.length*78+JSON.stringify(h.replay.map).length;
+   const size=h.replay.changes.length*78+JSON.stringify(h.replay.map).length+JSON.stringify(h.replay.highlights??[]).length;
    const k=Number(!!h.evaluationId);
    if(size<=budgets[k]){budgets[k]-=size;return h;}
    const {replay,...summary}=h;return summary;
