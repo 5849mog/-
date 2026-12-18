@@ -299,7 +299,7 @@ export function showEvaluation({seats,map,seed,seconds,save,saveGame,onClose,rep
   $('evalParallelHint').textContent=seats.length<2?'':(lanes>1?'预计并行 '+lanes+' 局。暂停后会先跑完在途对局。':'按顺序逐局运行。')+
    (seats.some(s=>s.kind==='custom')?' 自定义 AI 较多时，降低并发可减少超时。':'');
   $('evalRoster').textContent=seats.map(title).join(' · ');
-  status.textContent=seats.length<2?'至少需要两位不同的 AI。':n+' 局 · 每位 '+(plan.type==='duel'?2*n/seats.length:n)+' 局 · 单局 '+plan.seconds+' 秒';
+  status.textContent=seats.length<2?'请选择不同的算法，或同一算法的两个版本。':n+' 局 · 每位 '+(plan.type==='duel'?2*n/seats.length:n)+' 局 · 单局 '+plan.seconds+' 秒';
   start.disabled=seats.length<2;
  }
  $('evalParallel').value='0';$('evalSeed').value=String(seed??0);$('evalSeconds').value=String(seconds??30);$('evalRecord').value='off';

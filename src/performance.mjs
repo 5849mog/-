@@ -84,7 +84,7 @@ export function roundCsvRows(match){
  const fields=match.competition?statsByMode[match.competition.mode]:[];
  if(fields.length)header.push('模式','阵营','阵营成绩',...fields.map(k=>labels[k]));
  return [header,...match.rounds.flatMap(r=>performanceRows([r]).map((p,i)=>[
-  match.map,r.seed,r.round,fixed(r.ticks*DT),i+1,match.seats[i].name,r.winner===null?'平局':won(match.competition,i,r.winner)?'是':'否',
+  match.map,r.seed,r.round,fixed(r.ticks*DT),i+1,match.seats[i].name+(match.seats[i].revision?' v'+match.seats[i].revision:''),r.winner===null?'平局':won(match.competition,i,r.winner)?'是':'否',
   p.hp,p.shots,p.hits,rate(p.accuracy),p.kills,p.bank,p.received,p.self,p.net,fixed(p.alive),rate(p.survival),fixed(p.first),fixed(p.distance),p.assists,p.failed==null?'':p.failed?'是':'否',fixed(p.rank),p.top==null?'':rate(p.top),p.behind??'',p.turns??'',fixed(p.average),fixed(p.p95),fixed(p.index),...criteria.map((_,j)=>fixed(p.points?.[j])),...(r.game?[modeName(match.competition),r.game.sides[i]+1,r.game.scores[i],...p.fields.map(k=>p[k])]:[])
  ]))];
 }
@@ -93,9 +93,9 @@ export function roundCsvRows(match){
 // many seats. Percentages use their own denominators instead of averaging rates.
 export function algorithmRows(seats,rows,roundCount){
  const groups=new Map();
- seats.forEach(({key,name},i)=>{
+ seats.forEach(({key,name,revision},i)=>{
   const id=key?identity(seats[i]):i;
-  if(!groups.has(id))groups.set(id,{name,members:[]});
+  if(!groups.has(id))groups.set(id,{name:name+(revision?' v'+revision:''),members:[]});
   groups.get(id).members.push(i);
  });
  return Array.from(groups.values(),({name,members})=>{

@@ -1,9 +1,16 @@
+import {resolveVersion} from './versions.mjs';
 import {BOT_NAMES} from './bots.mjs';
 
 export function validAllocation(plan,algorithms){
  if(!plan||!['cycle','group','shuffle'].includes(plan.order)||!Array.isArray(plan.entries)||!plan.entries.length)return false;
- const remaining=new Set([...Object.keys(BOT_NAMES),...algorithms.map(a=>'custom:'+a.id)]);
- return plan.entries.every(e=>e&&remaining.delete(e.key)&&(e.count===null||Number.isSafeInteger(e.count)&&e.count>0));
+ const seen=new Set();
+ for(const e of plan.entries){
+  if(!e||typeof e.key!=='string'||seen.has(e.key)||
+    !(e.count===null||Number.isSafeInteger(e.count)&&e.count>0)||
+    !(Object.hasOwn(BOT_NAMES,e.key)||resolveVersion(e.key,algorithms)))return false;
+  seen.add(e.key);
+ }
+ return true;
 }
 
 // A blank count shares whatever is left. Never silently discard a checked AI.

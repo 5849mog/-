@@ -58,3 +58,23 @@ export function diffLines(before,after){
  while(i<a.length)out.push([' ',a[i++]]);
  return out;
 }
+
+// Only lineup settings use a pinned reference. Reports and ratings always
+// receive the canonical algorithm key and a separate, resolved revision.
+export const pinVersion=(id,revision)=>'pin:'+revision+':'+id;
+export function customKey(ref){
+ if(typeof ref!=='string')return null;
+ if(ref.startsWith('custom:'))return ref;
+ const pin=/^pin:([1-9]\d*):([\s\S]+)$/.exec(ref);
+ return pin?'custom:'+pin[2]:null;
+}
+export function resolveVersion(ref,algorithms){
+ const key=customKey(ref);
+ if(!key)return null;
+ const a=algorithms.find(row=>row.id===key.slice(7));
+ if(!a)return null;
+ const current=a.revision??1;
+ const revision=ref===key?current:Number(ref.split(':',2)[1]);
+ const version=revision===current?a:a.versions?.find(v=>v.revision===revision);
+ return version?{key,kind:'custom',name:a.name,source:version.source,revision,versioned:!!a.versions?.length||key!==ref}:null;
+}

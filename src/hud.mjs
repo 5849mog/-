@@ -55,7 +55,8 @@ export class MatchHud {
   write($('modeLabel'),modeName(arena.competition));
   this.rows.forEach((row,i)=>{
    const t=arena.tanks[i],failed=controllers[i]?.failed;
-   const label=t.waiting?'候补':t.respawn?'复活 '+Math.ceil((t.respawn-arena.roundTick)/60)+' 秒':seats[i].name;
+   const label=t.waiting?'候补':t.respawn?'复活 '+Math.ceil((t.respawn-arena.roundTick)/60)+' 秒':
+    (seats[i].versioned?'v'+seats[i].revision+' · ':'')+seats[i].name;
    if(row.side!==(t.team??i)){row.side=t.team??i;row.card.style.color=seatColor(row.side);}
    if(row.watch!==watch){
     row.watch=watch;row.card.disabled=!watch;

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0e1014"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.19.0"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0e1014"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.19.1"></head>
 <body>
 <svg style="position:absolute" class="symbols" aria-hidden="true" width="0" height="0" xmlns="http://www.w3.org/2000/svg">
  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></symbol>
@@ -109,6 +109,7 @@
         <button id="clearChoices" class="link">清空</button>
         <button id="evenCounts" class="link">均分</button>
       </div>
+      <input id="allocationSearch" type="search" placeholder="搜索算法或 v 版本号" aria-label="筛选批量分配算法或版本" hidden>
       <div id="allocationList"></div>
       <div class="pair allocation-actions">
         <select id="allocationOrder" aria-label="AI 席位排列方式">
@@ -354,6 +355,11 @@
  <h3>AI 观战</h3><p>在倍速旁选「智能导演」追踪交火，或用「智能分屏」同时看两处战况。1× 下可自动慢放，支持在触控与显示中关闭。点击席位或坦克接管，再点一次返回全景。自由镜头可拖动画面，用滚轮或按钮缩放。极速评测时切换到普通倍速即可看实况。</p><h3>精彩集锦</h3><p>打开回放，点「精彩集锦」连播重点片段。可单独选段、暂停或切换视角。导出的集锦包含整场回放，在比赛档案中导入即可播放。</p>
  <h3>专注模式</h3><p>点击「专注」放大地图，按 <kbd>Esc</kbd> 或点击「退出专注」返回。</p>
 </dialog>
+<dialog id="opponentPicker" class="panel" aria-labelledby="opponentTitle">
+ <div class="panel-title"><h2 id="opponentTitle">选择选手</h2><button id="closeOpponent" class="icon-button" aria-label="关闭选手选择"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+ <input type="search" id="opponentSearch" placeholder="搜索名称或版本，例如 Nova v3" aria-label="搜索选手或版本" autocomplete="off">
+ <div id="opponentChoices"></div>
+</dialog>
 <dialog id="controlPrefs" class="panel quick-dialog" aria-labelledby="prefsTitle">
  <div class="panel-title"><h2 id="prefsTitle">触控与显示</h2><button id="closePrefs" class="icon-button" aria-label="关闭设置"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
      <div class="pair"><div><label for="stickSide">移动轮盘</label><select id="stickSide"><option value="left">左手</option><option value="right">右手</option></select></div>
@@ -365,7 +371,7 @@
      <button id="resetControls" class="link">恢复默认操作</button>
 
 </dialog>
-<footer>Ricochet Lab　·　v0.19.0　·　数据保存在本机浏览器</footer>
+<footer>Ricochet Lab　·　v0.19.1　·　数据保存在本机浏览器</footer>
 <dialog class="panel studio" id="startupError" aria-labelledby="startupTitle">
   <h2 id="startupTitle">未能启动竞技场</h2>
   <p class="tip" id="startupHelp"></p>
@@ -375,53 +381,54 @@
 <script type="importmap">
 {
   "imports": {
-    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.19.0",
-    "./src/allocation.mjs": "./src/allocation.mjs?v=0.19.0",
-    "./src/analysis.mjs": "./src/analysis.mjs?v=0.19.0",
-    "./src/app.mjs": "./src/app.mjs?v=0.19.0",
-    "./src/archive.mjs": "./src/archive.mjs?v=0.19.0",
-    "./src/bots.mjs": "./src/bots.mjs?v=0.19.0",
-    "./src/camera-controls.mjs": "./src/camera-controls.mjs?v=0.19.0",
-    "./src/code-editor.mjs": "./src/code-editor.mjs?v=0.19.0",
-    "./src/controller.mjs": "./src/controller.mjs?v=0.19.0",
-    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.19.0",
-    "./src/director.mjs": "./src/director.mjs?v=0.19.0",
-    "./src/engine.mjs": "./src/engine.mjs?v=0.19.0",
-    "./src/evaluation-pool.mjs": "./src/evaluation-pool.mjs?v=0.19.0",
-    "./src/evaluation-trial.mjs": "./src/evaluation-trial.mjs?v=0.19.0",
-    "./src/evaluation-worker.mjs": "./src/evaluation-worker.mjs?v=0.19.0",
-    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.19.0",
-    "./src/hud.mjs": "./src/hud.mjs?v=0.19.0",
-    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.19.0",
-    "./src/leaderboard.mjs": "./src/leaderboard.mjs?v=0.19.0",
-    "./src/lineups.mjs": "./src/lineups.mjs?v=0.19.0",
-    "./src/map-tools.mjs": "./src/map-tools.mjs?v=0.19.0",
-    "./src/maps.mjs": "./src/maps.mjs?v=0.19.0",
-    "./src/mode-settings.mjs": "./src/mode-settings.mjs?v=0.19.0",
-    "./src/mode-view.mjs": "./src/mode-view.mjs?v=0.19.0",
-    "./src/modes.mjs": "./src/modes.mjs?v=0.19.0",
-    "./src/navigation.mjs": "./src/navigation.mjs?v=0.19.0",
-    "./src/objectives.mjs": "./src/objectives.mjs?v=0.19.0",
-    "./src/performance.mjs": "./src/performance.mjs?v=0.19.0",
-    "./src/prompt.mjs": "./src/prompt.mjs?v=0.19.0",
-    "./src/rating-view.mjs": "./src/rating-view.mjs?v=0.19.0",
-    "./src/rating.mjs": "./src/rating.mjs?v=0.19.0",
-    "./src/render.mjs": "./src/render.mjs?v=0.19.0",
-    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.19.0",
-    "./src/replay.mjs": "./src/replay.mjs?v=0.19.0",
-    "./src/report.mjs": "./src/report.mjs?v=0.19.0",
-    "./src/series.mjs": "./src/series.mjs?v=0.19.0",
-    "./src/simulate.mjs": "./src/simulate.mjs?v=0.19.0",
-    "./src/spawns.mjs": "./src/spawns.mjs?v=0.19.0",
-    "./src/storage.mjs": "./src/storage.mjs?v=0.19.0",
-    "./src/timeline.mjs": "./src/timeline.mjs?v=0.19.0",
-    "./src/ui.mjs": "./src/ui.mjs?v=0.19.0",
-    "./src/versions.mjs": "./src/versions.mjs?v=0.19.0"
+    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.19.1",
+    "./src/allocation.mjs": "./src/allocation.mjs?v=0.19.1",
+    "./src/analysis.mjs": "./src/analysis.mjs?v=0.19.1",
+    "./src/app.mjs": "./src/app.mjs?v=0.19.1",
+    "./src/archive.mjs": "./src/archive.mjs?v=0.19.1",
+    "./src/bots.mjs": "./src/bots.mjs?v=0.19.1",
+    "./src/camera-controls.mjs": "./src/camera-controls.mjs?v=0.19.1",
+    "./src/code-editor.mjs": "./src/code-editor.mjs?v=0.19.1",
+    "./src/controller.mjs": "./src/controller.mjs?v=0.19.1",
+    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.19.1",
+    "./src/director.mjs": "./src/director.mjs?v=0.19.1",
+    "./src/engine.mjs": "./src/engine.mjs?v=0.19.1",
+    "./src/evaluation-pool.mjs": "./src/evaluation-pool.mjs?v=0.19.1",
+    "./src/evaluation-trial.mjs": "./src/evaluation-trial.mjs?v=0.19.1",
+    "./src/evaluation-worker.mjs": "./src/evaluation-worker.mjs?v=0.19.1",
+    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.19.1",
+    "./src/hud.mjs": "./src/hud.mjs?v=0.19.1",
+    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.19.1",
+    "./src/leaderboard.mjs": "./src/leaderboard.mjs?v=0.19.1",
+    "./src/lineups.mjs": "./src/lineups.mjs?v=0.19.1",
+    "./src/map-tools.mjs": "./src/map-tools.mjs?v=0.19.1",
+    "./src/maps.mjs": "./src/maps.mjs?v=0.19.1",
+    "./src/mode-settings.mjs": "./src/mode-settings.mjs?v=0.19.1",
+    "./src/mode-view.mjs": "./src/mode-view.mjs?v=0.19.1",
+    "./src/modes.mjs": "./src/modes.mjs?v=0.19.1",
+    "./src/navigation.mjs": "./src/navigation.mjs?v=0.19.1",
+    "./src/objectives.mjs": "./src/objectives.mjs?v=0.19.1",
+    "./src/opponent-picker.mjs": "./src/opponent-picker.mjs?v=0.19.1",
+    "./src/performance.mjs": "./src/performance.mjs?v=0.19.1",
+    "./src/prompt.mjs": "./src/prompt.mjs?v=0.19.1",
+    "./src/rating-view.mjs": "./src/rating-view.mjs?v=0.19.1",
+    "./src/rating.mjs": "./src/rating.mjs?v=0.19.1",
+    "./src/render.mjs": "./src/render.mjs?v=0.19.1",
+    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.19.1",
+    "./src/replay.mjs": "./src/replay.mjs?v=0.19.1",
+    "./src/report.mjs": "./src/report.mjs?v=0.19.1",
+    "./src/series.mjs": "./src/series.mjs?v=0.19.1",
+    "./src/simulate.mjs": "./src/simulate.mjs?v=0.19.1",
+    "./src/spawns.mjs": "./src/spawns.mjs?v=0.19.1",
+    "./src/storage.mjs": "./src/storage.mjs?v=0.19.1",
+    "./src/timeline.mjs": "./src/timeline.mjs?v=0.19.1",
+    "./src/ui.mjs": "./src/ui.mjs?v=0.19.1",
+    "./src/versions.mjs": "./src/versions.mjs?v=0.19.1"
   }
 }
 </script>
 <script type="module">
-  import('./src/app.mjs?v=0.19.0').catch(error=>{
+  import('./src/app.mjs?v=0.19.1').catch(error=>{
     const get=id=>document.getElementById(id);
     get('startupHelp').textContent=location.protocol==='file:'
       ?'请通过网站地址打开，或在项目目录运行 npm run serve 后访问 http://localhost:8080。'

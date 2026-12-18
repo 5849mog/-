@@ -1,7 +1,7 @@
 import {validCompetition,validGame,validBook,won} from './modes.mjs';
 import {validLineups,mergeLineups} from './lineups.mjs';
 import {validEvaluation} from './evaluation.mjs';
-import {validVersions,versionOf,updatedVersion,switchVersion,credit} from './versions.mjs';
+import {customKey,resolveVersion,validVersions,versionOf,updatedVersion,switchVersion,credit} from './versions.mjs';
 import {highlightReel,validReel} from './director.mjs';
 import {validReplay} from './replay.mjs';
 import {validAllocation} from './allocation.mjs';
@@ -173,8 +173,9 @@ export function validateBackup(raw){
  if('allocation' in settings&&!validAllocation(settings.allocation,next.algorithms))
   throw new Error('备份中的 AI 分配方案无效或缺少对应算法');
  const missing=(key,list)=>key?.startsWith('custom:')&&!list.some(item=>'custom:'+item.id===key);
- if(missing(settings.mapKey,next.maps)||settings.seats?.some(key=>missing(key,next.algorithms)))
-  throw new Error('备份缺少对局设置中使用的自定义地图或算法');
+ if(missing(settings.mapKey,next.maps)||settings.seats?.some(key=>
+     (key.startsWith('pin:')||key.startsWith('custom:'))&&!resolveVersion(key,next.algorithms)))
+  throw new Error('备份缺少对局设置中使用的自定义地图、算法或指定版本');
  // v0.2 archives predate round details. Only those fields may be absent.
  const legacyDefaults={mapKey:'',seed:null,spawnOffset:0,roundTime:0,roundsToWin:0,ticks:0,rounds:[]};
  const history=raw.history.map(h=>h&&typeof h==='object'&&!Object.keys(legacyDefaults).some(k=>k in h)?
@@ -229,8 +230,8 @@ export class Library {
    const settings=structuredClone(this.data.settings),key='custom:'+id;
    if(kind==='maps'&&settings.mapKey===key){settings.mapKey='classic';delete settings.spawnOffset;}
    if(kind==='algorithms'){
-     if(Array.isArray(settings.seats))settings.seats=settings.seats.map(s=>s===key?'bank':s);
-     if(settings.allocation?.entries?.some(e=>e.key===key))delete settings.allocation;
+     if(Array.isArray(settings.seats))settings.seats=settings.seats.map(s=>customKey(s)===key?'bank':s);
+     if(settings.allocation?.entries?.some(e=>customKey(e.key)===key))delete settings.allocation;
    }
    this.commit({...this.data,settings,[kind]:this.data[kind].filter(a=>a.id!==id)});
  }

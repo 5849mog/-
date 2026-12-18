@@ -1135,3 +1135,85 @@ test('saved highlights play to the verified end, export, import and yield to see
  assert.throws(()=>readReplay(raw));delete raw.match.replay.highlights;
  assert.ok(readReplay(raw).replay);
 });
+
+test('one picker pins any revision, searches exactly, keeps current on edit and reuses historical seats',async t=>{
+ const {ids,nav,stored}=harness(),by=id=>ids.get(id);
+ const timeout=globalThis.setTimeout;
+ t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>timeout(fn,ms,...args).unref());
+ const received=[];
+ globalThis.Worker=class{
+  postMessage(m){
+   if(m.type==='init'){received.push(m.source);this.onmessage({data:{type:'ready'}});}
+   else this.onmessage({data:{type:'action',requestId:m.requestId,action:{}}});
+  }
+  terminate(){}
+ };
+ t.after(()=>{delete globalThis.Worker;});
+ await import('../src/app.mjs?pinRevisions');
+ const code=i=>'function decide(){return {aim:'+i+'}}';
+ const data=()=>JSON.parse(stored.get('ricochet-lab-v2'));
+ const seat=i=>by('seatControls').children[i].children[1];
+ const view=id=>nav.find(b=>b.dataset.view===id).click();
+ const search=q=>{by('opponentSearch').value=q;by('opponentSearch').oninput();};
+ const buttons=()=>by('opponentChoices').children.flatMap(group=>group.tagName==='BUTTON'?[group]:group.children.flatMap(row=>row.tagName==='BUTTON'?[row]:row.children.filter(x=>x.tagName==='BUTTON')));
+ const choose=ref=>buttons().find(b=>b.value===ref).click();
+ view('algorithmsView');
+ by('algorithmName').value='Nova';
+ for(let i=1;i<=12;i++){by('source').value=code(i);by('saveAlgorithm').click();}
+ const id=data().algorithms[0].id;
+ view('arenaView');by('allAI').click();
+ seat(0).click();
+ assert.ok(by('opponentPicker').open);
+ assert.equal(buttons().filter(b=>b.className==='revision-chip').length,12);
+ choose('custom:'+id);seat(1).click();
+ search('nova V1');
+ assert.deepEqual(buttons().map(b=>b.value),['pin:1:'+id]);
+ by('opponentPicker').onkeydown({key:'Enter',target:by('opponentSearch'),preventDefault(){}});
+ assert.ok(!by('opponentPicker').open);
+ assert.deepEqual(data().settings.seats.slice(0,2),['custom:'+id,'pin:1:'+id]);
+ assert.equal(data().algorithms[0].revision,12);
+ assert.equal(seat(1).lastChild.textContent,'固定 v1');
+ by('lineupName').value='AB';by('saveLineup').click();
+ view('algorithmsView');by('source').value=code(13);by('saveAlgorithm').click();
+ view('arenaView');
+ seat(0).click();choose('pin:12:'+id);
+ by('loadLineup').click();
+ assert.equal(seat(0).lastChild.textContent,'当前 v13');assert.equal(seat(1).lastChild.textContent,'固定 v1');
+ by('start').click();assert.deepEqual(received,[code(13),code(1)]);
+ assert.match(by('scoreboard').children[1].children[1].textContent,/v1 · Nova/);
+ by('stop').click();received.length=0;
+ by('playerCount').value='3';by('playerCount').onchange();
+ seat(2).click();choose('pin:13:'+id);
+ by('competition').value='team';by('competition').onchange();by('teams-algorithm').click();
+ assert.deepEqual(by('seatControls').children.map(row=>+row.lastChild.value),[1,2,1]);
+ by('roundTime').value='30';by('openEval').click();
+ assert.equal(by('evalRoster').textContent,'Nova v13 · Nova v1');
+ by('evalMap').value='current';by('evalMap').onchange();await by('runEvaluation').onclick();
+ assert.deepEqual(received,[code(13),code(1),code(13),code(1)]);
+ const saved=data();
+ assert.deepEqual(saved.history[0].seats.map(s=>[s.key,s.revision]),[['custom:'+id,13],['custom:'+id,1]]);
+ assert.equal(saved.algorithms[0].games,2);assert.equal(saved.algorithms[0].versions.find(v=>v.revision===1).games,2);
+ by('closeEvaluation').click();view('historyView');
+ by('historyList').children[0].lastChild.children.find(b=>b.textContent==='复用配置').click();
+ assert.deepEqual(data().settings.seats,['pin:13:'+id,'pin:1:'+id]);
+});
+
+test('versioned bulk assignment keeps quick selection small, supports multiple pinned versions and restores',async()=>{
+ const {ids,stored}=harness(),by=id=>ids.get(id);
+ const v={source:'function decide(){return {}}',updated:123,games:0,wins:0,revision:1};
+ const a={...v,id:'x',name:'Nova',revision:2,versions:[v],source:'function decide(){return {fire:true}}'};
+ stored.set('ricochet-lab-v2',JSON.stringify({algorithms:[a],settings:{playerCount:4,seats:['bank','guard','guard','bank']}}));
+ await import('../src/app.mjs?pinMany');
+ by('allocation').open=true;by('allocation').ontoggle();
+ by('chooseCustom').click();by('applyAllocation').click();
+ const data=()=>JSON.parse(stored.get('ricochet-lab-v2'));
+ assert.deepEqual(data().settings.seats,Array(4).fill('custom:x'));
+ by('allocationSearch').value='Nova';by('allocationSearch').oninput();
+ by('chooseAll').click();by('applyAllocation').click();
+ const pinned=['pin:2:x','pin:1:x','pin:2:x','pin:1:x'];
+ assert.deepEqual(data().settings.seats,pinned);
+ const target=harness();
+ target.stored.set('ricochet-lab-v2',stored.get('ricochet-lab-v2'));
+ await import('../src/app.mjs?pinRestore');
+ assert.deepEqual(target.ids.get('seatControls').children.map(row=>row.children[1].value),pinned);
+});

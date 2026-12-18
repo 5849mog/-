@@ -1,5 +1,6 @@
 import {$,option,element} from './ui.mjs';
 import {competition,modes,validBook} from './modes.mjs';
+import {identity} from './analysis.mjs';
 import {seatColor} from './render.mjs';
 
 export function modeSettings({size,roster,apply,resize,error}){
@@ -65,7 +66,8 @@ export function modeSettings({size,roster,apply,resize,error}){
   const n=Number($('teamCount').value);
   if(!Number.isInteger(n)||n<2||n>size()){error('队数应介于 2 和参赛人数之间');refresh();return;}
   const keys=new Map();
-  const teams=roster().map(({key},i)=>{
+  const teams=roster().map((seat,i)=>{
+   const key=identity(seat);
    if(!keys.has(key))keys.set(key,keys.size);
    return (kind==='algorithm'?keys.get(key):i)%n;
   });

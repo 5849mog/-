@@ -10,7 +10,7 @@ export class MatchSeries{
  constructor(config,total=1){
   if(!Number.isInteger(total)||total<1||total>50)throw new RangeError('比赛数量应为 1–50');
   this.config=structuredClone(config);this.total=total;this.results=[];this.rounds=[];this.partial=null;this.stopped=false;
-  this.standings=config.seats.map((s,i)=>({seat:i,key:s.key,name:s.name,games:0,wins:0,draws:0,roundWins:0,shots:0,hits:0,kills:0}));
+  this.standings=config.seats.map((s,i)=>({seat:i,key:s.key,name:s.name,...(s.revision?{revision:s.revision}:{}),games:0,wins:0,draws:0,roundWins:0,shots:0,hits:0,kills:0}));
  }
  get completed(){return this.results.length;}
  get reports(){return this.partial?[...this.results,this.partial]:this.results;}
