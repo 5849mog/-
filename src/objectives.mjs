@@ -1,4 +1,4 @@
-import {side,statsByMode,matchFinished,OVERTIME_SECONDS,DEFAULT_ROUND_TIME,roundLimit} from './modes.mjs';
+import {side,statsByMode,matchFinished,OVERTIME_SECONDS,DEFAULT_ROUND_TIME,roundLimit,resourceSupply} from './modes.mjs';
 import {reachableSites,travelClear} from './navigation.mjs';
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const pos=({x,y})=>({x,y});
@@ -60,7 +60,8 @@ export function startGame(a){
   o.sources=o.pool.filter(p=>o.bases.every(b=>dist(p,b)>85));
   if(!o.sources.length)throw Error('没有可用的资源位置，请调整出生点。');
   o.resources=[];
-  for(let i=0;i<Math.min(24,Math.max(4,tanks.length*2));i++)spawnResource(o);
+  o.supply=resourceSupply(tanks.length,c.density);
+  for(let i=0;i<o.supply.initial;i++)spawnResource(o);
  }
  if(mode==='zone'){
   const mid={x:map.width/2,y:map.height/2},size=Math.min(map.width,map.height);
@@ -76,7 +77,7 @@ export function startGame(a){
  if(mode==='survival'){o.wave=1;o.dangers=[];schedulePulse(a);}
 }
 function spawnResource(o){
- if(o.resources.length>=48)return;
+ if(o.resources.length>=o.supply.limit)return;
  for(let i=0;i<12;i++){
   const p=pick(o,o.sources);
   if(o.resources.every(q=>dist(p,q)>50)){
@@ -233,7 +234,7 @@ function collect(a,live){
   }
  }
  if(o.resources){
-  if(a.roundTick%120===0){
+  if(a.roundTick%o.supply.interval===0){
    const before=o.resources.length;
    spawnResource(o);
    if(o.resources.length>before)mark(a,'资源刷新');

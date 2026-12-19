@@ -927,6 +927,33 @@ test('the evaluation dialog uses the selected parallel limit and persists the sp
  other.import(JSON.parse(db.export()));assert.deepEqual(other.data,db.data);
 });
 
+test('resource density previews follow player count, persist in lineups and only affect future matches',async()=>{
+ const {ids,stored}=harness(),by=id=>ids.get(id);
+ const change=(id,v)=>{by(id).value=String(v);by(id).onchange();};
+ await import('../src/app.mjs?resourceDensity');
+ assert.ok(by('densityField').hidden&&by('densityHint').hidden);
+ by('allAI').click();change('competition','resource');
+ assert.equal(+by('density').value,1);
+ assert.deepEqual(by('density').options.map(o=>+o.value),[.25,.5,1,2,4]);
+ change('density',4);
+ assert.match(by('densityHint').textContent,/开局最多 16 处.*0.5 秒/);
+ change('playerCount',4);
+ assert.match(by('densityHint').textContent,/开局最多 32 处/);
+ assert.match(by('objectiveHud').lastChild.textContent,/密度 4× · 场上 32 处/);
+ by('lineupName').value='密集';by('saveLineup').click();
+ change('competition','respawn');assert.ok(by('densityField').hidden);
+ change('competition','resource');assert.equal(+by('density').value,4);
+ by('modeReset').click();assert.equal(+by('density').value,1);
+ by('loadLineup').click();assert.equal(+by('density').value,4);
+ by('start').click();change('density',.25);
+ assert.match(by('modeBrief').textContent,/资源密度 0.25×/);
+ assert.match(by('objectiveHud').lastChild.textContent,/密度 4×/);
+ const data=JSON.parse(stored.get('ricochet-lab-v2'));
+ assert.equal(data.settings.modeBook.pages.resource.config.density,.25);
+ assert.equal(data.lineups[0].competition.density,4);
+ by('stop').click();
+});
+
 test('switch all nine modes in the real app, run AI games, inspect reports and replay from saved history',async()=>{
  const {ids,scheduled,stored,nav}=harness(),by=id=>ids.get(id);
  const change=(id,value)=>{by(id).value=String(value);by(id).onchange();};

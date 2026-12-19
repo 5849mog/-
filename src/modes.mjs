@@ -3,6 +3,13 @@
 export const SETTLEMENT_VERSION=2;
 export const OVERTIME_SECONDS=10;
 export const DEFAULT_ROUND_TIME=95;
+export const resourceDensities=[[.25,'极低'],[.5,'低'],[1,'标准'],[2,'高'],[4,'极高']];
+// The standard setting preserves the original spawn attempts and PRNG order.
+// Natural spawns stop at 48 at most, leaving room for dropped cargo.
+export function resourceSupply(players,density=1){
+ const base=Math.min(24,Math.max(4,players*2));
+ return {initial:Math.min(48,Math.round(base*density)),interval:120/density,limit:Math.min(48,48*density)};
+}
 // Save 0 in JSON. Only live clock and duration calculations use Infinity.
 export const validRoundTime=seconds=>[0,30,60,DEFAULT_ROUND_TIME,150].includes(seconds);
 export const roundLimit=seconds=>seconds===0?Infinity:seconds;
@@ -25,6 +32,7 @@ export const modes={
  relay:{name:'AI 接力赛',help:'推荐 6 席 · 各队按席号依次登场，胜者保留状态。全队耗尽出局。',timed:'到时比剩余总生命。',required:true}
 };
 export const modeName=c=>modes[c?.mode??'classic'].name;
+export const modeSummary=c=>modeName(c)+(c?.mode==='resource'?' · 密度 '+(c.density??1)+'×':'');
 export const teamName=(c,id)=>c.teams?'队 '+(id+1):(id+1)+' 号';
 export const side=(c,i)=>c?.teams?.[i]??(c?.mode==='survival'?0:i);
 export const won=(c,i,winner)=>winner!=null&&side(c,i)===side(c,winner);
@@ -45,7 +53,11 @@ export function competition(input,n){
  };
  if(spec.target){number('target',spec.target,999);number('delay',3,10);}
  if(mode==='domination')number('points',3,5);
- if(mode==='resource')number('capacity',5,20);
+ if(mode==='resource'){
+  number('capacity',5,20);
+  out.density=input.density===undefined?1:input.density;
+  if(!resourceDensities.some(([v])=>v===out.density))throw Error('请选择有效的资源密度。');
+ }
  if(spec.required||spec.teams&&input.teams){
   const teams=input.teams??Array.from({length:n},(_,i)=>i%2);
   if(!Array.isArray(teams)||teams.length!==n||teams.some(v=>!Number.isInteger(v)||v<0||v>=n)||
@@ -58,6 +70,8 @@ export function competition(input,n){
 export function validCompetition(c,n){
  try{
   const normalized=competition(c,n);
+  // Historical replays and saved lineups omit density. Keep their JSON intact.
+  if(normalized?.mode==='resource'&&!Object.hasOwn(c,'density'))delete normalized.density;
   return !!normalized&&Object.keys(c).length===Object.keys(normalized).length&&
    Object.entries(normalized).every(([k,v])=>Array.isArray(v)?v.every((x,i)=>x===c[k][i]):v===c[k]);
  }catch{return false;}

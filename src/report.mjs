@@ -1,4 +1,4 @@
-import {labels,modeName,resultText,teamName,scoreText} from './modes.mjs';
+import {labels,modeSummary,resultText,teamName,scoreText} from './modes.mjs';
 import {timeline} from './timeline.mjs';
 import {indexText} from './rating.mjs';
 import {ratingPanel} from './rating-view.mjs';
@@ -155,7 +155,7 @@ export function showReport(matches,onClose,play=showReplay){
   if(rounds.length>1)for(const row of individual)row.winRate=100*row.wins/rounds.length;
   const result=round||match;
   write($('reportSummary'),allGames?match.map+' · '+matches.length+' 场'+(matches.some(m=>m.partial)?'（含未完赛）':'')+' · '+rounds.length+' 局':
-   modeName(match.competition)+' · '+match.map+' · '+seconds(result.ticks*DT)+' · '+
+   modeSummary(match.competition)+' · '+match.map+' · '+seconds(result.ticks*DT)+' · '+
    (round?'本局 ':'')+(result.partial?'未完赛':resultText(match.competition,result.winner,result.winner===null?'':seatName(match.seats,result.winner)))+(round||individual.length>8?'':' · 胜局 '+match.score.join(' : ')));
   refreshRows();
  }

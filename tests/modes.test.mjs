@@ -4,7 +4,7 @@ import {Arena,EMPTY_ACTION} from '../src/engine.mjs';
 import {Recorder,Playback,moments} from '../src/replay.mjs';
 import {MatchSeries} from '../src/series.mjs';
 import {Library,readReplay,replayFile,validateBackup} from '../src/storage.mjs';
-import {modes,competition,statsByMode} from '../src/modes.mjs';
+import {modes,competition,statsByMode,validCompetition} from '../src/modes.mjs';
 import {historyRatings,roundPoints} from '../src/rating.mjs';
 import {modeRanking,filterHistory} from '../src/archive.mjs';
 import {roundCsvRows,performanceRows} from '../src/performance.mjs';
@@ -108,6 +108,58 @@ test('tied pickups use seeded choice, holder drops, respawns with grace',()=>{
  step(a,59);assert.equal(a.tanks[id].hp,0);a.step();
  assert.equal(a.tanks[id].hp,3);assert.ok(a.tanks[id].shield);
 });
+test('resource density controls initial sites, supply timing and saturation in untimed games',()=>{
+ for(const [density,initial,interval,limit] of [[.25,2,480,12],[.5,4,240,24],[1,8,120,48],[2,16,60,48],[4,32,30,48]]){
+  const a=make('resource',4,{density},{roundTime:0}),o=a.game;
+  assert.equal(a.snapshot(0).objective.config.density,density);
+  assert.equal(o.resources.length,initial);
+  step(a,interval-1);assert.equal(o.resources.length,initial);
+  a.step();assert.equal(o.resources.length,initial+1);
+  assert.deepEqual(o.log,[[interval,'资源刷新']]);
+  step(a,(limit-initial+1)*interval);assert.equal(o.resources.length,limit);
+  for(const [i,p] of o.resources.entries()){
+   assert.ok(o.bases.every(b=>Math.hypot(p.x-b.x,p.y-b.y)>85));
+   assert.ok(o.resources.slice(0,i).every(q=>Math.hypot(p.x-q.x,p.y-q.y)>50));
+   assert.ok([1,2,3].includes(p.value));
+  }
+  o.resources.pop();step(a,interval);assert.equal(o.resources.length,limit);
+  a.tanks[0].cargo=2;out(a,0,1);
+  assert.equal(o.resources.length,limit+1,'drops still appear when supply is paused');
+  assert.equal(o.resources.at(-1).value,2);
+ }
+});
+
+test('new and legacy resource rules survive backup, lineup, replay, rewind and validation',()=>{
+ for(const density of [0,-1,.75,8,'2',NaN,Infinity,null])assert.throws(()=>competition({mode:'resource',density},2));
+ const legacy={mode:'resource',target:15,delay:3,capacity:5};
+ assert.ok(validCompetition(legacy,2));
+ assert.equal(validCompetition({...legacy,density:2,extra:true},2),false);
+ assert.equal(validCompetition({...competition({mode:'crown'},2),density:2},2),false);
+ for(const density of [1,4]){
+  const a=make('resource',2,{density}),rec=new Recorder(a);
+  const seats=[{name:'A',key:'bank'},{name:'B',key:'guard'}],series=new MatchSeries({seats,mapKey:'classic'});
+  while(a.status==='running'){rec.capture(a,[{},{}]);a.step();}
+  const h=series.captureRound(a);h.replay=rec.data;
+  if(density===1)delete h.competition.density;
+  const db=library(),config=h.competition;
+  db.settings({modeBook:{active:'resource',pages:{resource:{config,wins:1,roundTime:30}}}});
+  db.saveLineups([{competition:config,name:'test',mapKey:'classic',seats:['bank','guard'],spawnOffset:0,seed:1,wins:1,roundTime:30,batch:1}]);
+  db.recordMatch(h);
+  const archive=JSON.parse(db.export());assert.deepEqual(validateBackup(archive),archive);
+  const file=JSON.parse(replayFile(archive.history[0]));
+  const match=readReplay(file),player=new Playback(match);
+  assert.deepEqual(match.competition,config);
+  assert.equal(player.arena.competition.density,density);
+  assert.deepEqual(player.seek(h.ticks).game,a.game);
+  assert.equal(player.seek(0).game.resources.length,4*density);
+  assert.equal(player.seek(h.ticks).status,'roundOver');
+  file.match.competition.density=0;
+  assert.throws(()=>readReplay(file));
+  archive.settings.modeBook.pages.resource.config.density=3;
+  assert.throws(()=>validateBackup(archive));
+ }
+});
+
 test('resource capacity, base delivery and lost cargo',()=>{
  const a=make('resource',2,{capacity:2}),o=a.game,t=a.tanks[0];
  Object.assign(t,{x:500,y:200});o.resources=[{x:500,y:200,value:3}];a.step();

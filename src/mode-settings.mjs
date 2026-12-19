@@ -1,5 +1,5 @@
 import {$,option,element} from './ui.mjs';
-import {competition,modes,validBook,DEFAULT_ROUND_TIME} from './modes.mjs';
+import {competition,modes,validBook,DEFAULT_ROUND_TIME,resourceDensities,resourceSupply} from './modes.mjs';
 import {identity} from './analysis.mjs';
 import {seatColor} from './render.mjs';
 
@@ -7,7 +7,8 @@ export function modeSettings({size,roster,apply,resize,error}){
  let active='classic',pages={},config=null;
  const select=$('competition');
  select.replaceChildren(...Object.entries(modes).map(([id,m])=>option(id,m.name)));
- const fields=['target','delay','points','capacity'];
+ $('density').replaceChildren(...resourceDensities.map(([value,label])=>option(String(value),label+' · '+value+'×')));
+ const fields=['target','delay','points','capacity','density'];
  function remember(){
   pages[active]={config,wins:Number($('wins').value),roundTime:Number($('roundTime').value)};
   return {active,pages};
@@ -44,12 +45,20 @@ export function modeSettings({size,roster,apply,resize,error}){
   $('teamCount').max=size();
   $('teamCount').value=config?.teams?Math.max(...config.teams)+1:2;
   $('teamRadio').checked=!!config?.radio;
+  const resource=active==='resource';
+  $('densityHint').hidden=!resource;
+  if(resource){
+   config.density??=1;
+   const {initial,interval,limit}=resourceSupply(size(),config.density);
+   $('densityHint').textContent='开局最多 '+initial+' 处 · 每 '+interval/60+' 秒补 1 处 · 满 '+limit+' 处暂停补给';
+  }
   for(const k of fields){
    $(k+'Field').hidden=!config?.[k];
    $(k).value=config?.[k]??'';
   }
   $('modeOptions').hidden=!spec.teams&&!spec.target&&!spec.required;
-  $('modeBrief').textContent=config?.target?'目标 '+config.target+' 分':config?.teams?'分队与协作':'玩法设置';
+  const summary=config?.target?'目标 '+config.target+' 分':config?.teams?'分队与协作':'玩法设置';
+  $('modeBrief').textContent=summary+(resource?' · 资源密度 '+config.density+'×':'');
   $('openEval').textContent=config?'经典标准评测 ↗':'标准评测 ↗';
  }
  function update(patch){

@@ -1,4 +1,4 @@
-import {modes,labels,modeName,resultText,won} from './modes.mjs';
+import {modes,labels,modeName,modeSummary,resultText,won} from './modes.mjs';
 import {$,element,option,button,seatName,download} from './ui.mjs';
 import {identity} from './analysis.mjs';
 import {csvRows} from './algorithm-source.mjs';
@@ -24,7 +24,7 @@ export function filterHistory(history,{query='',source,mode,flag,sort,game,batch
   if(mode==='duel'&&h.seats.length!==2||mode==='melee'&&h.seats.length<=2)return false;
   if(Object.hasOwn(flags,flag)&&!flags[flag](h))return false;
   if(!tokens.length)return true;
-  const text=[modeName(h.competition),h.map,h.seed,names(h),...h.rounds.map(r=>r.seed)].join(' ').toLowerCase();
+  const text=[modeSummary(h.competition),h.map,h.seed,names(h),...h.rounds.map(r=>r.seed)].join(' ').toLowerCase();
   return tokens.every(t=>text.includes(t));
  });
  const compare={oldest:(a,b)=>a.date-b.date,duration:(a,b)=>b.ticks-a.ticks,size:(a,b)=>b.seats.length-a.seats.length};
@@ -86,7 +86,7 @@ export function createArchive({getHistory,openReport,reuse,play,playClips}){
  function card(h){
   const box=element('article','library-card history-card'),players=element('div','history-players');
   box.dataset.match=h.id;
-  box.append(element('h3','',h.map+' · '+(h.competition?modeName(h.competition)+' · '+h.seats.length+' 席':h.seats.length===2?'单挑':h.seats.length+' 方混战')+(h.evaluationId?' · 标准评测':'')),
+  box.append(element('h3','',h.map+' · '+(h.competition?modeSummary(h.competition)+' · '+h.seats.length+' 席':h.seats.length===2?'单挑':h.seats.length+' 方混战')+(h.evaluationId?' · 标准评测':'')),
    element('p','',new Date(h.date).toLocaleString('zh-CN')+(h.seed!==null?' · 种子 '+h.seed:'')),
    element('p',h.partial?'tip':'winner',h.partial?'未完赛 · 仅统计已结束的小局':h.competition?resultText(h.competition,h.winner,h.winner==null?'':seatName(h.seats,h.winner)):h.winner===null?'比赛平局':'冠军 · '+seatName(h.seats,h.winner)),players);
   let visible=0;

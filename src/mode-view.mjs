@@ -26,6 +26,7 @@ export function modeHud(node,a,color,showMode=true){
   else value=g.ids.reduce((sum,i)=>sum+tanks[i].hp,0)+' HP';
   parts.push([teamName(c,g.id)+'  '+value,g.id]);
  }
+ if(o.resources)parts.push(['密度 '+c.density+'× · 场上 '+o.resources.length+' 处']);
  if(node.children.length!==parts.length){
   node.replaceChildren(...parts.map((_,i)=>document.createElement(i||parts[i][1]!=null?'span':'strong')));
  }

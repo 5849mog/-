@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0e1014"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.20.1"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0e1014"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.20.2"></head>
 <body>
 <svg style="position:absolute" class="symbols" aria-hidden="true" width="0" height="0" xmlns="http://www.w3.org/2000/svg">
  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></symbol>
@@ -81,7 +81,9 @@
        <label id="delayField">复活秒数<input type="number" id="delay" min="1" max="10"></label>
        <label id="pointsField">据点数<input type="number" id="points" min="1" max="5"></label>
        <label id="capacityField">携带上限<input type="number" id="capacity" min="1" max="20"></label>
+       <label id="densityField" hidden>资源密度<select id="density" aria-describedby="densityHint"></select></label>
       </div>
+      <p class="tip" id="densityHint" role="status" hidden></p>
       <label id="teamChoice"><input type="checkbox" id="teamPlay"> 分队协作</label>
       <div id="teamSetup">
        <div class="card-actions" aria-label="两队快捷阵容"><button id="squad2">2v2</button><button id="squad3">3v3</button><button id="squad5">5v5</button><button id="shuffleRelay" hidden>打乱出场</button></div>
@@ -413,7 +415,7 @@
  <p class="tip">实况与回放共用。开启系统「减少动态效果」后，镜头自动放缓并关闭慢动作。</p>
  <div class="editor-actions"><button id="resetDirector" class="link">恢复默认</button><button id="doneDirector" class="primary">完成</button></div>
 </dialog>
-<footer>Ricochet Lab　·　v0.20.1　·　数据保存在本机浏览器</footer>
+<footer>Ricochet Lab　·　v0.20.2　·　数据保存在本机浏览器</footer>
 <dialog class="panel studio" id="startupError" aria-labelledby="startupTitle">
   <h2 id="startupTitle">未能启动竞技场</h2>
   <p class="tip" id="startupHelp"></p>
@@ -423,58 +425,58 @@
 <script type="importmap">
 {
   "imports": {
-    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.20.1",
-    "./src/allocation.mjs": "./src/allocation.mjs?v=0.20.1",
-    "./src/analysis.mjs": "./src/analysis.mjs?v=0.20.1",
-    "./src/app.mjs": "./src/app.mjs?v=0.20.1",
-    "./src/archive.mjs": "./src/archive.mjs?v=0.20.1",
-    "./src/bots.mjs": "./src/bots.mjs?v=0.20.1",
-    "./src/camera-controls.mjs": "./src/camera-controls.mjs?v=0.20.1",
-    "./src/clip-mp4.mjs": "./src/clip-mp4.mjs?v=0.20.1",
-    "./src/clip-video.mjs": "./src/clip-video.mjs?v=0.20.1",
-    "./src/code-editor.mjs": "./src/code-editor.mjs?v=0.20.1",
-    "./src/controller.mjs": "./src/controller.mjs?v=0.20.1",
-    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.20.1",
-    "./src/director-focus.mjs": "./src/director-focus.mjs?v=0.20.1",
-    "./src/director.mjs": "./src/director.mjs?v=0.20.1",
-    "./src/engine.mjs": "./src/engine.mjs?v=0.20.1",
-    "./src/evaluation-pool.mjs": "./src/evaluation-pool.mjs?v=0.20.1",
-    "./src/evaluation-trial.mjs": "./src/evaluation-trial.mjs?v=0.20.1",
-    "./src/evaluation-worker.mjs": "./src/evaluation-worker.mjs?v=0.20.1",
-    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.20.1",
-    "./src/highlights.mjs": "./src/highlights.mjs?v=0.20.1",
-    "./src/hud.mjs": "./src/hud.mjs?v=0.20.1",
-    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.20.1",
-    "./src/leaderboard.mjs": "./src/leaderboard.mjs?v=0.20.1",
-    "./src/lineups.mjs": "./src/lineups.mjs?v=0.20.1",
-    "./src/map-tools.mjs": "./src/map-tools.mjs?v=0.20.1",
-    "./src/maps.mjs": "./src/maps.mjs?v=0.20.1",
-    "./src/mode-settings.mjs": "./src/mode-settings.mjs?v=0.20.1",
-    "./src/mode-view.mjs": "./src/mode-view.mjs?v=0.20.1",
-    "./src/modes.mjs": "./src/modes.mjs?v=0.20.1",
-    "./src/navigation.mjs": "./src/navigation.mjs?v=0.20.1",
-    "./src/objectives.mjs": "./src/objectives.mjs?v=0.20.1",
-    "./src/opponent-picker.mjs": "./src/opponent-picker.mjs?v=0.20.1",
-    "./src/performance.mjs": "./src/performance.mjs?v=0.20.1",
-    "./src/prompt.mjs": "./src/prompt.mjs?v=0.20.1",
-    "./src/rating-view.mjs": "./src/rating-view.mjs?v=0.20.1",
-    "./src/rating.mjs": "./src/rating.mjs?v=0.20.1",
-    "./src/render.mjs": "./src/render.mjs?v=0.20.1",
-    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.20.1",
-    "./src/replay.mjs": "./src/replay.mjs?v=0.20.1",
-    "./src/report.mjs": "./src/report.mjs?v=0.20.1",
-    "./src/series.mjs": "./src/series.mjs?v=0.20.1",
-    "./src/simulate.mjs": "./src/simulate.mjs?v=0.20.1",
-    "./src/spawns.mjs": "./src/spawns.mjs?v=0.20.1",
-    "./src/storage.mjs": "./src/storage.mjs?v=0.20.1",
-    "./src/timeline.mjs": "./src/timeline.mjs?v=0.20.1",
-    "./src/ui.mjs": "./src/ui.mjs?v=0.20.1",
-    "./src/versions.mjs": "./src/versions.mjs?v=0.20.1"
+    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.20.2",
+    "./src/allocation.mjs": "./src/allocation.mjs?v=0.20.2",
+    "./src/analysis.mjs": "./src/analysis.mjs?v=0.20.2",
+    "./src/app.mjs": "./src/app.mjs?v=0.20.2",
+    "./src/archive.mjs": "./src/archive.mjs?v=0.20.2",
+    "./src/bots.mjs": "./src/bots.mjs?v=0.20.2",
+    "./src/camera-controls.mjs": "./src/camera-controls.mjs?v=0.20.2",
+    "./src/clip-mp4.mjs": "./src/clip-mp4.mjs?v=0.20.2",
+    "./src/clip-video.mjs": "./src/clip-video.mjs?v=0.20.2",
+    "./src/code-editor.mjs": "./src/code-editor.mjs?v=0.20.2",
+    "./src/controller.mjs": "./src/controller.mjs?v=0.20.2",
+    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.20.2",
+    "./src/director-focus.mjs": "./src/director-focus.mjs?v=0.20.2",
+    "./src/director.mjs": "./src/director.mjs?v=0.20.2",
+    "./src/engine.mjs": "./src/engine.mjs?v=0.20.2",
+    "./src/evaluation-pool.mjs": "./src/evaluation-pool.mjs?v=0.20.2",
+    "./src/evaluation-trial.mjs": "./src/evaluation-trial.mjs?v=0.20.2",
+    "./src/evaluation-worker.mjs": "./src/evaluation-worker.mjs?v=0.20.2",
+    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.20.2",
+    "./src/highlights.mjs": "./src/highlights.mjs?v=0.20.2",
+    "./src/hud.mjs": "./src/hud.mjs?v=0.20.2",
+    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.20.2",
+    "./src/leaderboard.mjs": "./src/leaderboard.mjs?v=0.20.2",
+    "./src/lineups.mjs": "./src/lineups.mjs?v=0.20.2",
+    "./src/map-tools.mjs": "./src/map-tools.mjs?v=0.20.2",
+    "./src/maps.mjs": "./src/maps.mjs?v=0.20.2",
+    "./src/mode-settings.mjs": "./src/mode-settings.mjs?v=0.20.2",
+    "./src/mode-view.mjs": "./src/mode-view.mjs?v=0.20.2",
+    "./src/modes.mjs": "./src/modes.mjs?v=0.20.2",
+    "./src/navigation.mjs": "./src/navigation.mjs?v=0.20.2",
+    "./src/objectives.mjs": "./src/objectives.mjs?v=0.20.2",
+    "./src/opponent-picker.mjs": "./src/opponent-picker.mjs?v=0.20.2",
+    "./src/performance.mjs": "./src/performance.mjs?v=0.20.2",
+    "./src/prompt.mjs": "./src/prompt.mjs?v=0.20.2",
+    "./src/rating-view.mjs": "./src/rating-view.mjs?v=0.20.2",
+    "./src/rating.mjs": "./src/rating.mjs?v=0.20.2",
+    "./src/render.mjs": "./src/render.mjs?v=0.20.2",
+    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.20.2",
+    "./src/replay.mjs": "./src/replay.mjs?v=0.20.2",
+    "./src/report.mjs": "./src/report.mjs?v=0.20.2",
+    "./src/series.mjs": "./src/series.mjs?v=0.20.2",
+    "./src/simulate.mjs": "./src/simulate.mjs?v=0.20.2",
+    "./src/spawns.mjs": "./src/spawns.mjs?v=0.20.2",
+    "./src/storage.mjs": "./src/storage.mjs?v=0.20.2",
+    "./src/timeline.mjs": "./src/timeline.mjs?v=0.20.2",
+    "./src/ui.mjs": "./src/ui.mjs?v=0.20.2",
+    "./src/versions.mjs": "./src/versions.mjs?v=0.20.2"
   }
 }
 </script>
 <script type="module">
-  import('./src/app.mjs?v=0.20.1').catch(error=>{
+  import('./src/app.mjs?v=0.20.2').catch(error=>{
     const get=id=>document.getElementById(id);
     get('startupHelp').textContent=location.protocol==='file:'
       ?'请通过网站地址打开，或在项目目录运行 npm run serve 后访问 http://localhost:8080。'

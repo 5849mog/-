@@ -160,6 +160,13 @@ test('mode-aware deduplication, mixed score, setup changes and partial matches',
  assert.equal(row[head.indexOf('综合指数')],97.5);
  assert.equal(row[head.indexOf('据点贡献得分')],25);
 });
+test('resource density separates rating samples but old games share the standard setting',()=>{
+ const round=scoredGame('resource',[4,1],[{delivered:4,lost:0},{delivered:1,lost:0}]);
+ const base={seats,map:'X',seed:9,roundTime:30,rounds:[round],competition:{mode:'resource',target:15,delay:3,capacity:5}};
+ const samples=(...levels)=>historyRatings([base,...levels.map(density=>({...base,competition:{...base.competition,density}}))]).get(identity(seats[0])).samples;
+ assert.equal(samples(1),1);
+ assert.equal(samples(1,2,.5,2),3);
+});
 test('uneven team results use every deployed seat, while delivery distinguishes teammates',()=>{
  const r=scoredGame('resource',[4,1,4],[{delivered:4,lost:0},{delivered:1,lost:1},{delivered:0,lost:1}],[0,1,0]);
  const rows=scoreRounds([r]);close(rows.reduce((v,s)=>v+s.index,0),150);

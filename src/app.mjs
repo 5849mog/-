@@ -16,7 +16,7 @@ import {customKey,pinVersion,resolveVersion,versionsOf} from './versions.mjs';
 import {allocateSeats,planCounts,validAllocation} from './allocation.mjs';
 import {MatchHud,write} from './hud.mjs';
 import {modeSettings} from './mode-settings.mjs';
-import {modeName,resultText} from './modes.mjs';
+import {modeSummary,resultText} from './modes.mjs';
 import {fitArena} from './spawns.mjs';
 import {MapEdits,flipMap,previewWalls,scaledMap,wallAt} from './map-tools.mjs';
 import {Arena,DT,EMPTY_ACTION,createMap,RULES} from './engine.mjs';
@@ -160,7 +160,7 @@ function lineupDetails(){
  $('deleteLineup').disabled=!item;
  write($('lineupHint'),!item?'记录席位、地图、种子和规则。固定的版本会随方案保留。':missing?
   '缺少方案引用的算法、版本或地图，无法加载。可重新配置后同名保存。':
-  (item.competition?modeName(item.competition)+' · ':'')+item.seats.length+' 席 · '+mapInfo(item.mapKey).name+' · 先胜 '+item.wins+' 局 · '+roundTimeText(item.roundTime)+' · 种子 '+item.seed);
+  (item.competition?modeSummary(item.competition)+' · ':'')+item.seats.length+' 席 · '+mapInfo(item.mapKey).name+' · 先胜 '+item.wins+' 局 · '+roundTimeText(item.roundTime)+' · 种子 '+item.seed);
 }
 function refreshLineups(selected=lineupPick.value){
  const rows=library.data.lineups??[];

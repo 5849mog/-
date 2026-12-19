@@ -173,7 +173,7 @@ export function historyRatings(history){
    if(!numbers.has(id))numbers.set(id,numbers.size);
    return numbers.get(id);
   });
-  const roster=JSON.stringify([map,h.roundTime,keys,mode,teams,c?.target,c?.delay,c?.capacity,c?.points,!!c?.radio]);
+  const roster=JSON.stringify([map,h.roundTime,keys,mode,teams,c?.target,c?.delay,c?.capacity,c?.density??1,c?.points,!!c?.radio]);
   h.rounds.forEach((r,k)=>{
    if((r.game?.mode??'classic')!==mode)return;
    const points=roundPoints(r);
