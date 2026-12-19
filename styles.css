@@ -131,7 +131,7 @@ canvas{display:block;width:100%;height:auto}
 #stop{color:var(--error)}
 .desktop-help{font-size:12px;color:var(--muted);margin-left:6px}
 kbd{font:600 12px var(--mono);color:#d3d9df;border:1px solid var(--stroke);border-bottom-width:2px;padding:2px 5px;border-radius:5px;background:var(--raised)}
-.spectator .desktop-help,.touch-controls,.jump,.focused .jump{display:none}
+.spectator .desktop-help,.spectator .touch-controls,.touch-controls,.jump,.focused .jump{display:none}
 details{border-top:1px solid var(--line);margin-top:15px;padding-top:12px}
 summary{font-size:13px;color:var(--muted)}
 :is(.settings,#metrics,.fold,#metadata,#impactPanel,#replaySegment,#modeRanks,#evalHistory) summary{display:flex;align-items:center;gap:4px;list-style:none;min-height:24px}
@@ -701,19 +701,44 @@ body:has(dialog[open]){overflow:hidden}
 
 /* Spectator controls share the transport row and leave the map unobstructed. */
 #cameraMode{width:120px}
+#liveDirector,#replayDirector{background:var(--tint);color:var(--accent)}
+#directorPrefs .panel-title{margin-bottom:2px}
+#directorPrefs .editor-actions{margin-top:16px}
+#directorPrefs .primary{padding-inline:24px}
 .camera-tools,.director-row,.reel-row{display:flex;gap:6px;align-items:center}
 .camera-tools button{min-width:38px;padding:0;font-size:18px}
 #arena.free-camera,#replayCanvas.free-camera{touch-action:none;cursor:grab}
 #arena.free-camera:active,#replayCanvas.free-camera:active{cursor:grabbing}
 .director-row select,.reel-row select{min-width:0;flex:1}
+.archive-status{flex-wrap:wrap;gap:8px}
+.playlist-actions{display:flex;align-items:center;gap:14px;margin-left:auto}
+#showPlaylist{font-size:13px;min-height:36px;background:var(--tint);color:var(--accent);border-color:transparent}
+#showPlaylist::before{content:"";display:inline-block;margin-right:7px;border:5px solid transparent;border-left:8px solid currentColor;border-right:0}
+#starClip{color:var(--accent);width:34px}
+#starClip[aria-pressed=true] .icon{fill:currentColor}
+#starClip .icon{width:19px;height:19px}
+#clipError{margin:5px 0}
+#videoDialog{width:min(560px,94vw)}
+#videoPreview{margin-top:16px;border-radius:8px}
+#videoProgress{width:100%;height:6px;margin-top:12px;display:block}
+#videoDialog .editor-actions{margin-top:20px}
+#videoDialog .editor-actions button{padding-inline:16px}
+#exportVideo{margin-left:8px}
 #playReel[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--tint)}
 .reel-row{margin-top:8px;padding:6px 8px;background:var(--tint);border-radius:10px}
 .reel-row select{background-color:transparent;border-color:transparent;color:var(--accent)}
 .reel-row option{background:var(--panel);color:var(--text)}
 @media(max-width:640px){
  #cameraMode{width:107px;order:4;margin-left:0}
- #liveZoom{order:5}
+ #liveZoom,#liveDirector{order:5}
+ #directorPrefs select{font-size:14px;padding-left:8px;padding-right:24px;background-position:right 5px center}
+ .playlist-actions{width:100%;justify-content:end}
  .director-row{flex-wrap:wrap}
+ .reel-row{display:grid;grid-template-columns:1fr auto auto auto}
+ .reel-row #clipSelect{grid-column:1/-1;width:100%}
+ .reel-row #starClip{justify-self:start}
+ .reel-row #exportReel{grid-column:3}
+ .reel-row #exportVideo{grid-column:4}
  .director-row #jumpEvent{flex-basis:100%;order:4}
  .camera-tools button{min-height:42px}
 }

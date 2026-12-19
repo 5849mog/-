@@ -1,10 +1,12 @@
-import {lineClear,RULES} from './engine.mjs';
+import {alive,distance,hotspots} from './director-focus.mjs';
+export {highlightReel,validReel} from './highlights.mjs';
 // Observer only. All positions are world coordinates, all clip times are
 // absolute simulation ticks. No camera state lives in the engine or its RNG.
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
-const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-const side=t=>t.team??t.id;
-const alive=t=>t?.hp>0&&!t.waiting&&!t.respawn;
+export const directorPreferences={
+ directorFocus:['balanced','action','objective'],directorPace:['normal','steady','quick'],
+ splitLayout:['auto','columns','rows','inset'],directorTags:['brief','off'],autoSlow:['auto','off']
+};
 export const automatic=mode=>mode==='director'||mode==='split';
 
 export function viewport(map,x,y,width,aspect=map.width/map.height){
@@ -12,191 +14,151 @@ export function viewport(map,x,y,width,aspect=map.width/map.height){
  return {x:clamp(x-w/2,0,map.width-w),y:clamp(y-h/2,0,map.height-h),w,h};
 }
 
-// Bucket local interactions instead of scanning every pair of tanks and shots.
-function hotspots(a,hint){
- const live=a.tanks.filter(alive),cells=new Map(),heat=new Map(),o=a.game;
- const key=(x,y)=>x+':'+y;
- function add(t,score){heat.set(t,(heat.get(t)||0)+score);}
- function nearby(p,fn){
-  const x=Math.floor(p.x/240),y=Math.floor(p.y/240);
-  for(let i=x-1;i<=x+1;i++)for(let j=y-1;j<=y+1;j++){
-   const cell=cells.get(key(i,j));
-   if(cell)for(const t of cell)fn(t);
-  }
- }
- const urgent=new Set();
- for(const t of live){
-  const k=key(Math.floor(t.x/240),Math.floor(t.y/240));
-  if(!cells.has(k))cells.set(k,[]);
-  cells.get(k).push(t);
-  add(t,(t.hp===1?10:0)+(t.cooldown>0?6:0));
-  if(t.cargo)add(t,18+5*t.cargo);
-  if(o?.crown&&o.crown.holder==null&&distance(t,o.crown)<100)add(t,35);
-  if(o?.crown?.holder===t.id)add(t,62);
-  if(o?.ring&&distance(t,o.ring)>o.ring.radius-45)add(t,25);
-  for(const z of o?.zones??[])if(distance(z,t)<z.radius+50)add(t,z.contested?58:z.progress?38:12);
-  for(const d of o?.dangers??[])if(distance(t,d)<d.radius+20){
-   add(t,35);
-   if(t.hp===1&&d.at-a.roundTick<=18)urgent.add(t.id);
-  }
- }
- for(let i=a.impacts.length-1;i>=0;i--){
-  const [tick,from,to,bounces]=a.impacts[i],age=a.roundTick-tick;
-  if(age>60)break;
-  for(const id of [from,to])add(a.tanks[id],(45+5*bounces)*(1-age/60));
- }
- for(const b of a.bullets)nearby(b,t=>{
-  if(t.shield||(t.id===b.owner?!b.bounces:side(t)===side(a.tanks[b.owner])))return;
-  const dx=t.x-b.x,dy=t.y-b.y,vx=b.vx-t.vx,vy=b.vy-t.vy;
-  const time=(dx*vx+dy*vy)/(vx*vx+vy*vy);
-  if(time>=0&&time<.38&&time<b.life&&Math.hypot(dx-time*vx,dy-time*vy)<25&&
-     lineClear(a.map,b.x,b.y,b.x+b.vx*time,b.y+b.vy*time,RULES.bulletRadius)){
-   add(t,28);
-   if(t.hp===1&&time<.3)urgent.add(t.id);
-  }
- });
- const shots=live.map(t=>{
-  let other=null,gap=Infinity,score=heat.get(t);
-  nearby(t,u=>{
-   if(side(t)===side(u))return;
-   const d=distance(t,u);
-   if(d<240)score+=32-d/8;
-   if(d<gap){other=u;gap=d;}
-  });
-  if(urgent.has(t.id))score+=65;
-  if(t.id===hint)score+=240;
-  return {id:t.id,score,partner:gap<245?other.id:null};
- });
- if(live.length===2&&side(live[0])!==side(live[1])){
-  // Keep both finalists in frame even when they disengage.
-  shots[0].partner=live[1].id;shots[1].partner=live[0].id;
- }
- return {shots,urgent};
-}
-
-function choose(shots,prior,now,quiet){
+const pacing={
+ steady:{hold:4200,threshold:1.5,glide:285,space:1.17},
+ normal:{hold:2300,threshold:1.3,glide:185,space:1},
+ quick:{hold:1350,threshold:1.18,glide:135,space:.94}
+};
+function choose(shots,prior,now,pace,hint,quiet){
  const best=shots.reduce((p,s)=>!p||s.score>p.score?s:p,null);
  if(!best)return null;
- const current=shots.find(s=>s.id===prior?.id);
- if(current&&(now-prior.since<(quiet?4200:2300)||best.score<current.score*1.3+18)){
-  return {...current,since:prior.since};
+ const current=shots.find(s=>s.id===prior?.id),age=current?now-prior.since:Infinity;
+ // A replay cue is verified. A live prediction must earn an early cut.
+ const critical=(best.urgent||best.deciding)&&!current?.urgent&&!current?.deciding;
+ const cut=best.id===hint||!quiet&&critical&&age>=pace.hold*.5;
+ if(current&&(best.id===current.id||!cut&&(age<pace.hold||best.score<current.score*pace.threshold+18))){
+  const hold=now-prior.captionAt<1600||current.label===prior.label;
+  return {...current,since:prior.since,label:hold?prior.label:current.label,captionAt:hold?prior.captionAt:now};
  }
- return {...best,since:now};
+ return {...best,since:now,captionAt:now};
 }
-function frameSubject(a,shot,split,aspect){
+
+function layoutFor(map,layout){
+ if(layout==='inset')return [
+  {left:0,top:0,width:1,height:1},
+  {left:.645,top:.025,width:.34,height:.34,inset:true}
+ ];
+ const columns=layout==='columns'||layout!=='rows'&&map.width>=map.height;
+ return [0,.5].map(p=>columns?{left:p,top:0,width:.5,height:1}:{left:0,top:p,width:1,height:.5});
+}
+function frameSubject(a,shot,split,aspect,pace,quiet){
  const t=a.tanks[shot.id],u=a.tanks[shot.partner];
- const partner=alive(u)&&(!split||distance(t,u)<205)?u:t;
- const w=Math.max(split?305:530,(split?250:335)*aspect,
-  Math.abs(t.x-partner.x)+226,(Math.abs(t.y-partner.y)+190)*aspect);
- return viewport(a.map,(t.x+partner.x)/2,(t.y+partner.y)/2,w,aspect);
+ const partner=alive(u)&&(!split||distance(t,u)<242)?u:null;
+ const targets=[t];
+ if(partner)targets.push(partner);
+ if(shot.anchor&&distance(t,shot.anchor)<255)targets.push(shot.anchor);
+ let left=t.x,right=t.x,top=t.y,bottom=t.y;
+ for(const p of targets){
+  const lead=quiet||p!==t&&p!==partner?0:.18;
+  const x=p.x+(p.vx??0)*lead,y=p.y+(p.vy??0)*lead;
+  left=Math.min(left,p.x,x);right=Math.max(right,p.x,x);
+  top=Math.min(top,p.y,y);bottom=Math.max(bottom,p.y,y);
+ }
+ const width=Math.max((split?300:475)*pace.space,(split?248:310)*aspect*pace.space,
+  right-left+(split?155:206),(bottom-top+(split?145:177))*aspect);
+ return viewport(a.map,(left+right)/2,(top+bottom)/2,width,aspect);
 }
-function glide(prev,next,dt){
- if(!prev)return next;
- const amount=1-Math.exp(-dt/190);
- const result={};
- for(const k of ['x','y','w','h'])result[k]=prev[k]+(next[k]-prev[k])*amount;
- return result;
+function glide(prev,next,dt,pace,quiet,map){
+ if(!prev||prev.pane?.width!==next.pane?.width||prev.pane?.height!==next.pane?.height)return next;
+ const amount=quiet?1:1-Math.exp(-dt/pace.glide);
+ // A small neutral zone absorbs rapid steering reversals. Give subjects room
+ // faster than we tighten the shot so a retreat doesn't crop the second tank.
+ const center=(k,size)=>{
+  const from=prev[k]+prev[size]/2,to=next[k]+next[size]/2;
+  const slack=next[size]*(quiet ? .065 : .018);
+  return from+Math.sign(to-from)*Math.max(0,Math.abs(to-from)-slack)*amount;
+ };
+ const scale=quiet?1:1-Math.exp(-dt/(pace.glide*(next.w>prev.w ? .62 : 1.6)));
+ const w=prev.w+(next.w-prev.w)*scale;
+ return viewport(map,center('x','w'),center('y','h'),w,next.w/next.h);
 }
 
 export class Director{
  reset(){
-  this.round=this.map=null;this.views=null;this.picks=[];this.mergedAt=-Infinity;this.opening=true;
+  this.round=this.map=null;this.views=null;this.picks=[];this.mergedAt=-Infinity;this.opening=true;this.insetBottom=false;
   this.scan=-Infinity;this.slowUntil=this.cooldown=-Infinity;
  }
  constructor(){this.reset();}
- update(a,now,mode,{quiet=false,hint=null}={}){
+ update(a,now,mode,{quiet=false,hint=null,partner=null,style='balanced',pace='normal',layout='auto',captions=true}={}){
   if(this.round!==a.round||this.map!==a.map||this.mode!==mode||a.tick<this.tick||a.tick-this.tick>60){
    this.reset();this.mode=mode;this.round=a.round;this.map=a.map;this.last=now;
   }
+  const rhythm=quiet?pacing.steady:pacing[pace]??pacing.normal;
   const dt=clamp(now-this.last,0,100);
   this.last=now;this.tick=a.tick;
-  if(now-this.scan>=110||this.picks.some(s=>!alive(a.tanks[s.id]))||this.hint!==hint){
-   this.scan=now;this.hint=hint;
-   const {shots,urgent}=hotspots(a,hint);
-   let first=choose(shots,this.picks[0],now,quiet);
-   if(first&&this.picks[1]?.id===first.id&&alive(a.tanks[this.picks[0].id])){
-    first={...shots.find(s=>s.id===this.picks[0].id),since:this.picks[0].since};
+  if(quiet)this.slowUntil=-Infinity;
+  // Keep the final exchange in view through the post-round hold, even when
+  // both tanks disappeared on the same tick.
+  if(a.status!=='running'&&this.views?.length)return this.views;
+  if(now-this.scan>=110||this.picks.some(s=>!alive(a.tanks[s.id]))||this.hint!==hint||this.style!==style){
+   this.scan=now;this.hint=hint;this.style=style;
+   const {shots,byId,duel}=hotspots(a,{hint,partner,style});
+   const [prior,prev]=this.picks;
+   let first=choose(shots,prior,now,rhythm,hint,quiet);
+   if(first&&prev?.id===first.id&&byId.has(prior.id)&&layout!=='inset'){
+    first=choose([byId.get(prior.id)],prior,now,rhythm,null,quiet);
    }
-   const prev=this.picks[1];
    this.picks=first?[first]:[];
    if(first&&mode==='split'&&now-this.mergedAt>1500){
-    const far=shots.filter(s=>distance(a.tanks[first.id],a.tanks[s.id])>(s.id===prev?.id?260:410));
-    // Preserve left/right identity if both subjects are still the best pair.
-    const second=choose(far,prev,now,quiet);
+    const far=shots.filter(s=>{
+     const held=prev?.id===s.id;
+     if(distance(a.tanks[first.id],a.tanks[s.id])<=(held?260:410))return false;
+     // Keep the duel exception. In larger arenas do not fill half the display
+     // with a distant idle spawn or a second angle on the same exchange.
+     if(duel)return true;
+     if(s.partner===first.id||s.id===first.partner)return false;
+     return s.score>=(held?10:15)||held&&now-prev.since<rhythm.hold;
+    });
+    const second=choose(far,prev,now,rhythm,hint,quiet);
     if(second)this.picks.push(second);
     else if(prev)this.mergedAt=now;
    }
-   if(!quiet&&now>=this.cooldown&&this.picks.some(s=>urgent.has(s.id)||urgent.has(s.partner))){
-    this.slowUntil=now+900;this.cooldown=now+5500;
-   }
+   for(const s of this.picks)s.partnerUrgent=byId.get(s.partner)?.urgent;
   }
   if(!this.picks.length)return this.views=null;
-  const split=this.picks.length===2;
-  const ratio=a.map.width/a.map.height;
-  const aspect=split?(ratio>=1 ? ratio/2 : ratio*2):ratio;
+  const split=this.picks.length===2,ratio=a.map.width/a.map.height;
+  const panes=split?layoutFor(a.map,layout):null;
   const previous=this.views?.length===this.picks.length?this.views:null;
-  // Establish the arena during quiet openings instead of zooming into an
-  // arbitrary spawn. A duel always gets its own two-subject composition.
   if(this.opening&&!split&&this.picks[0].partner===null&&this.picks[0].score<10&&
      !a.game?.wave&&a.roundTick<120&&a.tanks.length>2){
    return this.views=[viewport(a.map,a.map.width/2,a.map.height/2,a.map.width)];
   }
   this.opening=false;
-  this.views=this.picks.map((s,i)=>glide(quiet?null:previous?.[i],frameSubject(a,s,split,aspect),dt));
+  this.views=this.picks.map((s,i)=>{
+   const pane=panes?.[i],aspect=pane?ratio*pane.width/pane.height:ratio;
+   const next=frameSubject(a,s,split,aspect,rhythm,quiet);
+   if(pane)next.pane=pane;
+   const old=previous?.[i],t=a.tanks[s.id];
+   // A long pan to a verified replay event or a lethal projectile can arrive
+   // after the impact. Cut directly only if it is outside the current shot.
+   const outside=old&&(t.x<old.x||t.x>old.x+old.w||t.y<old.y||t.y>old.y+old.h);
+   const cut=outside&&(s.id===hint||!quiet&&s.urgent);
+   const view=glide(cut?null:old,next,dt,rhythm,quiet,a.map);
+   if(pane)view.pane=pane;
+   if(captions)view.tag={id:s.id,label:s.label};
+   return view;
+  });
+  if(panes?.[1].inset){
+   const main=this.views[0],t=a.tanks[this.picks[0].id];
+   // Move the inset only when the main subject actually reaches its corner.
+   if((t.x-main.x)/main.w>.59){
+    const y=(t.y-main.y)/main.h;
+    if(y<.43)this.insetBottom=true;
+    else if(y>.57)this.insetBottom=false;
+   }
+   if(this.insetBottom)panes[1].top=.635;
+  }else this.insetBottom=false;
+  if(!quiet&&now>=this.cooldown&&this.picks.some((s,i)=>this.urgentInFrame(s,this.views[i],a))){
+   this.slowUntil=now+900;this.cooldown=now+5500;
+  }
   return this.views;
  }
+ urgentInFrame(s,v,a){
+  const visible=id=>{
+   const t=a.tanks[id];
+   return alive(t)&&t.x>=v.x&&t.y>=v.y&&t.x<=v.x+v.w&&t.y<=v.y+v.h;
+  };
+  return s.urgent&&visible(s.id)||s.partnerUrgent&&visible(s.partner);
+ }
  slowing(now){return now<this.slowUntil;}
-}
-
-// Pick at most eight distinct beats. A close cluster shares one pre-roll,
-// never crosses a round boundary and is shown in chronological order.
-export function highlightReel(match){
- const candidates=[];
- let offset=0;
- for(const r of match.rounds){
-  const start=offset?offset+1:0,end=offset+r.ticks;
-  function add(at,score,label,seat=null){
-   const tick=offset+at;
-   candidates.push({score,tick,start:Math.max(start,tick-180),end:Math.min(end,tick+60),label,seat});
-  }
-  const hp=r.hp.map(()=>RULES.health);
-  let comeback=false;
-  for(const [at,from,to,bounces] of r.impacts){
-   const out=!r.game&&--hp[to]===0;
-   if(!r.game&&r.winner!=null&&to===r.winner&&hp.some(n=>n>hp[to]))comeback=true;
-   add(at,(out?80:20)+Math.min(20,bounces*5),
-    (to+1)+' 号'+(out?'出局':bounces?'被反弹命中':'被命中'),to);
-  }
-  for(const [at,label] of r.game?.events??[]){
-   if(!/出局|易主|拾冠|掉落|交付|接棒|加时|波|圈/.test(label))continue;
-   const id=Number(label.match(/(\d+) 号/)?.[1])-1;
-   add(at,/出局|加时/.test(label)?84:/波|圈/.test(label)?32:62,label,
-    Number.isInteger(id)&&id>=0&&id<r.hp.length?id:null);
-  }
-  const final=end===match.ticks;
-  add(r.ticks,(final?110:55)+(comeback?30:0),comeback?'逆转获胜':final?'终局':'第 '+r.round+' 局结算',match.competition?.teams?null:r.winner);
-  offset=end;
- }
- const result=[];
- for(const {score,...clip} of candidates.sort((a,b)=>b.score-a.score||a.tick-b.tick)){
-  if(!result.some(c=>c.start<=clip.end&&clip.start<=c.end))result.push(clip);
-  if(result.length===8)break;
- }
- return result.sort((a,b)=>a.tick-b.tick);
-}
-
-// Keep already saved edits playable if the ranking heuristics change later.
-export function validReel(match,clips){
- if(!Array.isArray(clips)||!clips.length||clips.length>8)return false;
- let prev=-1,offset=0,i=0;
- for(const c of clips){
-  if(!c||![c.start,c.tick,c.end].every(Number.isInteger)||c.start<=prev||
-    c.start>c.tick||c.tick>c.end||c.end>match.ticks||c.end-c.start>240||
-    typeof c.label!=='string'||c.label.length>100||
-    !(c.seat===null||Number.isInteger(c.seat)&&c.seat>=0&&c.seat<match.seats.length))return false;
-  while(offset+match.rounds[i].ticks<c.start)offset+=match.rounds[i++].ticks;
-  if(c.end>offset+match.rounds[i].ticks)return false;
-  prev=c.end;
- }
- return true;
 }

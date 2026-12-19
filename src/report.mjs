@@ -31,7 +31,7 @@ const metrics={
  p95:['P95 决策','95% 的决策用时不超过该值。',ms],
  distance:['移动距离','按实际走过的地图距离累计，原地撞墙不计。']
 };
-export function showReport(matches,onClose){
+export function showReport(matches,onClose,play=showReplay){
  const mode=$('reportMode'),events=timeline();
  let lastLower=false,grouped=false,allGames=false,individual,rounds,seat=matches.at(-1).winner??0;
  const dialog=$('report'),game=$('reportGame'),scope=$('reportRound'),metric=$('reportMetric');
@@ -166,7 +166,7 @@ export function showReport(matches,onClose){
   $('playReport').onclick=()=>{
    const index=match.rounds.indexOf(round);
    const tick=index>0?match.rounds.slice(0,index).reduce((n,r)=>n+r.ticks,1):0;
-   showReplay(match,{tick,seat:grouped?-1:seat});
+   play(match,{tick,seat:grouped?-1:seat});
   };
   scope.disabled=allGames;
   scope.replaceChildren(option('-1',allGames?'全部局次':(match.partial?'已结算':'整场')+' · '+match.rounds.length+' 局'));

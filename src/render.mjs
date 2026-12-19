@@ -80,7 +80,7 @@ export function pickSeat(canvas,camera,tanks,event){
  const rect=canvas.getBoundingClientRect();
  if(!rect.width||!rect.height)return -1;
  const u=(event.clientX-rect.left)/rect.width,v=(event.clientY-rect.top)/rect.height;
- const pane=camera.panes?.find(p=>u>=p.left&&v>=p.top&&u<=p.left+p.width&&v<=p.top+p.height);
+ const pane=camera.panes?.findLast(p=>u>=p.left&&v>=p.top&&u<=p.left+p.width&&v<=p.top+p.height);
  if(camera.panes&&!pane)return -1;
  const view=pane?.view??camera;
  const x=view.x+(u-(pane?.left??0))*view.w/(pane?.width??1);
@@ -122,8 +122,9 @@ export function renderArena(canvas,arena,effects,humanId=-1,follow=false,views=n
  const split=views?.length===2,horizontal=split&&ratio>=1;
  const panes=[];
  for(const [i,view] of (views??[{x:left,y:top,w,h}]).entries()){
-  const pw=horizontal ? .5 : 1,ph=split&&!horizontal ? .5 : 1;
-  const x=horizontal?i*pw:0,y=split&&!horizontal?i*ph:0;
+  const {left:x,top:y,width:pw,height:ph,inset}=view.pane??{
+   left:horizontal?i/2:0,top:split&&!horizontal?i/2:0,width:horizontal ? .5 : 1,height:split&&!horizontal ? .5 : 1
+  };
   panes.push({view,left:x,top:y,width:pw,height:ph});
   ctx.save();ctx.setTransform(1,0,0,1,0,0);
   const dx=x*width,dy=y*height,dw=pw*width,dh=ph*height;
@@ -132,10 +133,16 @@ export function renderArena(canvas,arena,effects,humanId=-1,follow=false,views=n
   ctx.setTransform(dw/view.w,0,0,dh/view.h,dx-view.x*dw/view.w,dy-view.y*dh/view.h);
   drawAction(ctx,arena,effects,humanId,focus,view,view.w/(display*pw));
   ctx.restore();
+  if(inset){
+   ctx.save();ctx.setTransform(1,0,0,1,0,0);
+   ctx.strokeStyle='#0b0e13';ctx.lineWidth=6;ctx.strokeRect(dx,dy,dw,dh);
+   ctx.strokeStyle='#a3acbb';ctx.lineWidth=1.5;ctx.strokeRect(dx,dy,dw,dh);ctx.restore();
+  }
+  if(view.tag)drawCaption(ctx,view.tag,arena,dx,dy,dw,dh,width/display);
  }
- if(split){
+ if(split&&!views[1].pane?.inset){
   ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#0b0e13';
-  if(horizontal)ctx.fillRect(width/2-2,0,4,height);
+  if(panes[1].left)ctx.fillRect(width/2-2,0,4,height);
   else ctx.fillRect(0,height/2-2,width,4);
   ctx.restore();
  }
@@ -146,6 +153,20 @@ export function renderArena(canvas,arena,effects,humanId=-1,follow=false,views=n
   ctx.fillText('0.4×',32,24);ctx.restore();
  }
  return split?{panes}:panes[0].view;
+}
+// Keep short, stable captions at display size regardless of zoom. Avoid
+// covering tiny inset panes on phones. Slow motion uses the opposite corner.
+function drawCaption(ctx,{id,label},a,x,y,w,h,scale){
+ if(w/scale<72||h/scale<64)return;
+ const seat=String(id+1).padStart(2,'0'),color=seatColor(a.tanks[id].team??id);
+ const text=w/scale>=150?seat+'  '+label:seat;
+ const size=11;
+ ctx.save();ctx.setTransform(scale,0,0,scale,x,y+h);
+ ctx.font='600 '+size+'px system-ui';ctx.textAlign='left';ctx.textBaseline='middle';
+ const width=Math.min(w/scale-16,(ctx.measureText(text)?.width??90)+22);
+ ctx.fillStyle='#0b0e13dc';ctx.beginPath();ctx.roundRect(8,-30,width,22,5);ctx.fill();
+ ctx.fillStyle=color;ctx.fillRect(14,-23,3,8);ctx.fillStyle='#f3f5f8';
+ ctx.fillText(text,22,-19,width-18);ctx.restore();
 }
 function drawAction(ctx,arena,effects,humanId,focus,{x:left,y:top,w,h},unit){
  const {map,tanks,bullets}=arena;

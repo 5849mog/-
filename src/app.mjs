@@ -3,9 +3,11 @@ import {createLeaderboard} from './leaderboard.mjs';
 import {identity} from './analysis.mjs';
 import {historyRatings,indexText,scoreRounds,INDEX_VERSION,sampleLabel} from './rating.mjs';
 import {showEvaluation,showVersions,showInsights} from './lab-view.mjs';
-import {cameraControls} from './camera-controls.mjs';
+import {cameraControls,directorOptions,openDirectorPrefs} from './camera-controls.mjs';
+import {automatic,directorPreferences} from './director.mjs';
 import {Recorder} from './replay.mjs';
 import {showReplay} from './replay-view.mjs';
+import {playlistFor} from './highlights.mjs';
 import {$,element,button,option,seatName,download} from './ui.mjs';
 import {showReport} from './report.mjs';
 import {seatControl,searchTerms} from './opponent-picker.mjs';
@@ -25,7 +27,7 @@ import {analyzeConnectivity} from './navigation.mjs';
 import {createArchive} from './archive.mjs';
 import {extractSource,checkSource} from './algorithm-source.mjs';
 import {PRESETS,validateMap,blankMap} from './maps.mjs';
-import {Library,STORAGE_KEY,validateBackup,validSavedCount,readReplay} from './storage.mjs';
+import {Library,STORAGE_KEY,validateBackup,validSavedCount,readReplay,readPlaylist} from './storage.mjs';
 import {AI_PROMPT} from './prompt.mjs';
 import {seatColor,drawMap,previewMap,renderArena,pickSeat} from './render.mjs';
 let storage;try{storage=window.localStorage;}catch{storage={getItem:()=>null,setItem:()=>{throw new Error('禁用本地存储');}};}
@@ -45,7 +47,7 @@ const defaultSeat=i=>i===0?'human':['bank','pursuit','guard'][(i-1)%3];
 const pageSize=10;
 let seatPage=0,spawnOffset=0;
 let moveThreshold=.09,aimThreshold=.18;
-const preferences=['stickSide','stickSize','stickZone','aimMode','motion','autoSlow'];
+const preferences=['stickSide','stickSize','stickZone','aimMode','motion',...Object.keys(directorPreferences)];
 const settingIds=['seed','wins','speed','roundTime','batch','cameraMode',...preferences];
 function applyControls(){
  const c=$('touchControls');
@@ -83,7 +85,7 @@ const canvas=$('arena'),hud=new MatchHud();
 const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
 const resets=[];
 let camera=null,follow=-1;
-const lens=cameraControls(canvas,$('liveZoom'),redraw);
+const lens=cameraControls(canvas,$('liveZoom'),redraw,directorOptions);
 let focused=false,scheduled=false,dirty=true,lastDetails=0,lastRefresh=0;
 let lastControllers=[],outcome='';
 const fastMode=()=>running&&!paused&&humanId<0&&$('speed').value==='max';
@@ -108,6 +110,16 @@ $('showGuide').onclick=()=>openHelp('guide');
 $('showPrefs').onclick=$('rulePrefs').onclick=()=>openHelp('controlPrefs');
 $('closeGuide').onclick=()=>$('guide').close();
 $('closePrefs').onclick=()=>$('controlPrefs').close();
+$('closeDirector').onclick=$('doneDirector').onclick=()=>$('directorPrefs').close();
+$('resetDirector').onclick=()=>{
+ for(const key of Object.keys(directorPreferences))$(key).value=defaults[key];
+ persistSettings();
+};
+$('liveDirector').onclick=$('prefsDirector').onclick=()=>{
+ const resume=running&&!paused&&humanId<0;
+ if(resume)setPaused(true);
+ openDirectorPrefs(()=>{lens.reset();redraw();if(resume)setPaused(false);});
+};
 function jumpTo(id){
  $(id).focus({preventScroll:true});
  $(id).scrollIntoView?.({block:'start'});
@@ -406,7 +418,7 @@ $('resetOffset').onclick=()=>{spawnOffset=0;applyConfig();};
 $('mapSelect').onchange=()=>setMap($('mapSelect').value);
 $('resetControls').onclick=()=>{
  for(const key of preferences)$(key).value=defaults[key];
- applyControls();persistSettings();redraw();
+ applyControls();persistSettings();lens.reset();redraw();
 };
 for(const id of settingIds)$(id).onchange=()=>{
  if(preferences.includes(id)){applyControls();persistSettings();redraw();return;}
@@ -768,7 +780,18 @@ function reuseConfig(h){
  if(h.roundsToWin&&[...$('roundTime').options].some(o=>Number(o.value)===h.roundTime))$('roundTime').value=h.roundTime;
  $('batch').value='1';applyConfig();view('arenaView');toast('已复用阵容及配置');
 }
-const archive=createArchive({getHistory:()=>library.data.history,openReport,reuse:reuseConfig,play:showReplay});
+function watchReplay(match,options={}){
+ showReplay(match,{...options,library,onClose:()=>{
+  if(currentView==='historyView'&&archive.stale())renderHistory();
+ }});
+}
+function playClips(matches,favorites=false){
+ const playlist=playlistFor(matches,favorites);
+ if(!playlist.length)return toast('当前筛选中没有可播放的片段。');
+ if(!favorites&&playlist.every(e=>e.match===playlist[0].match))return watchReplay(playlist[0].match,{reel:true});
+ watchReplay(playlist[0].match,{reel:true,playlist});
+}
+const archive=createArchive({getHistory:()=>library.data.history,openReport,reuse:reuseConfig,play:watchReplay,playClips});
 function renderHistory(){renderEvaluationHistory();archive.render();}
 function viewBatch(id){
  archive.reset(id);$('evalHistory').open=false;view('historyView');
@@ -778,16 +801,19 @@ $('replayFile').onchange=async()=>{
  try{
   const text=await readFile($('replayFile').files[0],64*1024*1024);
   const raw=JSON.parse(text);
-  showReplay(readReplay(raw),{reel:raw.watch==='highlights'});
+  if(raw.type==='ricochet-playlist'){
+   const playlist=readPlaylist(raw);
+   showReplay(playlist[0].match,{reel:true,playlist});
+  }else showReplay(readReplay(raw),{reel:raw.watch==='highlights'});
  }catch(e){toast('无法打开回放 · '+e.message,true);}
  finally{$('replayFile').value='';}
 };
 function openReport(matches){
  showReport(matches,()=>{
   if(currentView==='historyView'&&archive.stale())renderHistory();
- });
+ },watchReplay);
 }
-$('watchHighlights').onclick=()=>showReplay(series.reports[0],{reel:true});
+$('watchHighlights').onclick=()=>playClips(series.reports);
 $('reviewMatch').onclick=$('lastReport').onclick=()=>openReport(series.reports);
 $('closeReport').onclick=()=>$('report').close();
 const backupDialog=$('backupDialog');
@@ -931,7 +957,7 @@ $('start').onclick=start;$('stop').onclick=stop;
 $('pause').onclick=()=>setPaused(!paused);
 const keySet=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space']);
 window.addEventListener('keydown',e=>{
- if(['report','replayDialog','insights','evaluation','versionDialog','backupDialog','guide','controlPrefs','opponentPicker'].some(id=>$(id).open))return;
+ if(['report','replayDialog','insights','evaluation','versionDialog','backupDialog','guide','controlPrefs','directorPrefs','opponentPicker'].some(id=>$(id).open))return;
  if(e.isComposing)return;
  if(e.code==='Escape'&&wideEditor&&currentView==='algorithmsView'){expandEditor(false);return;}
  if(e.code==='Escape'&&drag){drag=null;drawEditor();return;}
@@ -1019,6 +1045,7 @@ function updateScore(){
  const watch=humanId<0&&running&&!fast;
  const menu=$('cameraMode');
  menu.hidden=humanId>=0||fast||watch&&follow>=0;
+ $('liveDirector').hidden=menu.hidden||!automatic(menu.value);
  lens.change(watch&&follow<0?menu.value:null);
  $('resetCamera').hidden=!watch||follow<0;
  if(watch&&follow>=0)write($('resetCamera'),(follow+1)+' 号 · 返回全景');
@@ -1034,7 +1061,8 @@ function refresh(){
  write($('configTitle'),running?'下次开局设置':'对局设置');
  const hasReport=!!(series?.completed||series?.partial);
  $('reviewMatch').hidden=!outcome||!hasReport;
- $('watchHighlights').hidden=!outcome||series?.reports.length!==1||!series.reports[0].replay;
+ $('watchHighlights').hidden=!outcome||!series?.reports.some(h=>h.replay);
+ write($('watchHighlights'),series?.reports.length>1?'连战集锦':'精彩集锦');
  $('openEval').disabled=running;
  $('lastReport').hidden=!!outcome||running||!hasReport;
  $('overlay').hidden=!outcome&&!fast;

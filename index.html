@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0e1014"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.19.3"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0e1014"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.20.0"></head>
 <body>
 <svg style="position:absolute" class="symbols" aria-hidden="true" width="0" height="0" xmlns="http://www.w3.org/2000/svg">
  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></symbol>
@@ -53,6 +53,7 @@
     <button id="pause" class="primary" disabled hidden>暂停</button>
     <button id="stop" disabled hidden>结束</button>
     <select id="cameraMode" aria-label="观战视角" hidden><option value="wide">全景</option><option value="director">智能导演</option><option value="split">智能分屏</option><option value="free">自由镜头</option></select>
+    <button id="liveDirector" class="icon-button" title="导演设置" aria-label="导演设置" aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true"><use href="#i-tune"/></svg></button>
     <span id="liveZoom" class="camera-tools" hidden><button data-out aria-label="缩小镜头">−</button><button data-in aria-label="放大镜头">+</button></span>
     <button class="link" id="resetCamera" hidden>返回全景</button>
     <span class="desktop-help"><kbd>WASD</kbd> 移动　<kbd>鼠标</kbd> 瞄准　<kbd>空格</kbd> / 左键开火</span>
@@ -223,7 +224,12 @@
   <select id="historyFlag" aria-label="战报状态"><option value="all">全部状态</option><option value="replay">有回放</option><option value="partial">未完赛</option><option value="human">有玩家</option><option value="draw">平局</option><option value="error">有异常</option></select>
   <select id="historySort" aria-label="战报排序"><option value="all">最新在前</option><option value="oldest">最早在前</option><option value="duration">最长在前</option><option value="size">人数最多</option></select>
  </div>
- <div class="mini-row"><span id="historyCount" role="status"></span><button id="historyReset" class="link" hidden>重置筛选</button></div>
+ <div class="mini-row archive-status"><span id="historyCount" role="status"></span><button id="historyReset" class="link" hidden>重置筛选</button>
+  <div class="playlist-actions" id="playlistActions" hidden>
+   <button id="showFavorites" class="link" hidden>收藏片段</button>
+   <button id="showPlaylist" title="从筛选结果的回放中自动选择精彩片段">播放精选</button>
+  </div>
+ </div>
  <details id="modeRanks" hidden><summary>玩法成绩榜</summary><p class="tip" id="modeBasis"></p><div id="modeLeaders"></div></details>
  <div id="historyList" class="library-list"></div><button id="moreHistory" class="wide" hidden>加载更多</button><p class="tip">日常和标准评测各保留最近 100 份战报。回放优先保留近期比赛，请及时导出重要回放。换设备时请先导出完整备份。</p></section>
 </main>
@@ -295,13 +301,17 @@
  </div>
  <div class="director-row">
   <select id="followSeat" aria-label="回放视角与跟随席位"></select><span id="replayZoom" class="camera-tools" hidden><button data-out aria-label="缩小镜头">−</button><button data-in aria-label="放大镜头">+</button></span>
+  <button id="replayDirector" class="icon-button" title="导演设置" aria-label="导演设置" aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true"><use href="#i-tune"/></svg></button>
   <select id="jumpEvent" aria-label="跳至关键时刻"></select>
   <button id="playReel" aria-pressed="false">精彩集锦</button>
  </div>
  <div class="reel-row" id="reelRow" hidden>
   <select id="clipSelect" aria-label="选择精彩片段"></select>
-  <button id="exportReel" class="link" title="包含整场回放与片段索引">导出集锦</button>
+  <button id="starClip" class="icon-button" aria-pressed="false" title="收藏片段" aria-label="收藏片段" hidden><svg class="icon" aria-hidden="true"><path d="m12 2 3.05 6.33 6.95.95-5.05 4.89L18.18 21 12 17.7 5.82 21l1.23-6.83L2 9.28l6.95-.95z"/></svg></button>
+  <button id="exportReel" class="link" title="导出 JSON 集锦，包含完整回放与片段索引">导出 JSON</button>
+  <button id="exportVideo" class="link" aria-haspopup="dialog">导出视频</button>
  </div>
+ <p class="tip error" id="clipError" role="status" hidden></p>
  <div class="transport clip-controls">
   <button id="prevMoment">上个事件</button><button id="backFive">−5 秒</button><button id="aheadFive">+5 秒</button><button id="nextMoment">下个事件</button>
  </div>
@@ -352,7 +362,7 @@
  <h3>人机对战</h3>
  <dl><dt>移动</dt><dd><kbd>WASD</kbd> 或方向键</dd><dt>瞄准</dt><dd>移动鼠标</dd><dt>开火</dt><dd>左键或 <kbd>空格</kbd></dd><dt>暂停或继续</dt><dd>聚焦地图后按 <kbd>P</kbd></dd></dl>
  <p class="tip">触屏使用移动和瞄准轮盘。可在「触控与显示」中调整左右手和开火方式。</p>
- <h3>AI 观战</h3><p>在倍速旁选「智能导演」追踪交火，或用「智能分屏」同时看两处战况。1× 下可自动慢放，支持在触控与显示中关闭。点击席位或坦克接管，再点一次返回全景。自由镜头可拖动画面，用滚轮或按钮缩放。极速评测时切换到普通倍速即可看实况。</p><h3>精彩集锦</h3><p>打开回放，点「精彩集锦」连播重点片段。可单独选段、暂停或切换视角。导出的集锦包含整场回放，在比赛档案中导入即可播放。</p>
+ <h3>AI 观战</h3><p>在倍速旁选「智能导演」追踪交火，或用「智能分屏」同时看两处战况。点视角旁的调节按钮可设置交火或目标优先、切镜节奏、分屏布局、字幕和 1× 自动慢放。点击席位或坦克接管，再点一次返回全景。自由镜头可拖动画面，用滚轮或按钮缩放。极速评测时切换到普通倍速即可看实况。</p><h3>精彩集锦</h3><p>在本机回放中点「精彩集锦」，点星标收藏片段。比赛档案可按筛选结果「播放精选」或只看收藏。收藏随原回放保留。可导出无声视频，或导出包含完整回放的 JSON，在比赛档案中重新导入。</p>
  <h3>专注模式</h3><p>点击「专注」放大地图，按 <kbd>Esc</kbd> 或点击「退出专注」返回。</p>
 </dialog>
 <dialog id="opponentPicker" class="panel" aria-labelledby="opponentTitle">
@@ -367,11 +377,37 @@
      <div class="pair"><div><label for="stickZone">中心死区</label><select id="stickZone"><option value="normal">标准</option><option value="light">灵敏</option><option value="wide">防误触</option></select></div>
      <div><label for="aimMode">瞄准轮盘</label><select id="aimMode"><option value="auto">瞄准并开火</option><option value="manual">仅瞄准</option></select></div></div>
      <label for="motion">命中特效</label><select id="motion"><option value="system">跟随系统</option><option value="quiet">关闭</option></select>
-     <label for="autoSlow">导演慢动作</label><select id="autoSlow"><option value="auto">1× 时自动慢放</option><option value="off">关闭</option></select>
+     <button id="prefsDirector" class="wide" aria-haspopup="dialog">导演设置 ↗</button>
      <button id="resetControls" class="link">恢复默认操作</button>
 
 </dialog>
-<footer>Ricochet Lab　·　v0.19.3　·　数据保存在本机浏览器</footer>
+<dialog id="videoDialog" class="panel quick-dialog" aria-labelledby="videoTitle">
+ <div class="panel-title"><h2 id="videoTitle">导出视频</h2></div>
+ <div class="pair">
+  <div><label for="videoScope">导出范围</label><select id="videoScope"></select></div>
+  <div><label for="videoFormat">视频格式</label><select id="videoFormat"></select></div>
+ </div>
+ <canvas id="videoPreview" width="1280" height="720" aria-label="导出画面" hidden></canvas>
+ <progress id="videoProgress" max="1" value="0" aria-label="导出进度" hidden></progress>
+ <p class="tip" id="videoStatus" role="status"></p>
+ <div class="editor-actions"><button id="videoCancel">关闭</button><button class="primary" id="videoBuild">生成视频</button></div>
+</dialog>
+<dialog id="directorPrefs" class="panel quick-dialog" aria-labelledby="directorTitle">
+ <div class="panel-title"><div class="heading"><svg class="icon" aria-hidden="true"><use href="#i-tune"/></svg><h2 id="directorTitle">导演设置</h2></div><button id="closeDirector" class="icon-button" aria-label="关闭导演设置"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+ <div class="pair">
+  <div><label for="directorFocus">优先画面</label><select id="directorFocus"><option value="balanced">均衡</option><option value="action">交火优先</option><option value="objective">目标优先</option></select></div>
+  <div><label for="directorPace">镜头节奏</label><select id="directorPace"><option value="normal">标准</option><option value="steady">舒缓</option><option value="quick">敏捷</option></select></div>
+ </div>
+ <label for="splitLayout">智能分屏布局</label>
+ <select id="splitLayout"><option value="auto">自动 · 根据地图方向</option><option value="columns">左右并排</option><option value="rows">上下排列</option><option value="inset">画中画</option></select>
+ <div class="pair">
+  <div><label for="autoSlow">导演慢动作</label><select id="autoSlow"><option value="auto">1× 自动慢放</option><option value="off">关闭</option></select></div>
+  <div><label for="directorTags">战况字幕</label><select id="directorTags"><option value="brief">席位与战况</option><option value="off">关闭</option></select></div>
+ </div>
+ <p class="tip">实况与回放共用。开启系统「减少动态效果」后，镜头自动放缓并关闭慢动作。</p>
+ <div class="editor-actions"><button id="resetDirector" class="link">恢复默认</button><button id="doneDirector" class="primary">完成</button></div>
+</dialog>
+<footer>Ricochet Lab　·　v0.20.0　·　数据保存在本机浏览器</footer>
 <dialog class="panel studio" id="startupError" aria-labelledby="startupTitle">
   <h2 id="startupTitle">未能启动竞技场</h2>
   <p class="tip" id="startupHelp"></p>
@@ -381,54 +417,58 @@
 <script type="importmap">
 {
   "imports": {
-    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.19.3",
-    "./src/allocation.mjs": "./src/allocation.mjs?v=0.19.3",
-    "./src/analysis.mjs": "./src/analysis.mjs?v=0.19.3",
-    "./src/app.mjs": "./src/app.mjs?v=0.19.3",
-    "./src/archive.mjs": "./src/archive.mjs?v=0.19.3",
-    "./src/bots.mjs": "./src/bots.mjs?v=0.19.3",
-    "./src/camera-controls.mjs": "./src/camera-controls.mjs?v=0.19.3",
-    "./src/code-editor.mjs": "./src/code-editor.mjs?v=0.19.3",
-    "./src/controller.mjs": "./src/controller.mjs?v=0.19.3",
-    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.19.3",
-    "./src/director.mjs": "./src/director.mjs?v=0.19.3",
-    "./src/engine.mjs": "./src/engine.mjs?v=0.19.3",
-    "./src/evaluation-pool.mjs": "./src/evaluation-pool.mjs?v=0.19.3",
-    "./src/evaluation-trial.mjs": "./src/evaluation-trial.mjs?v=0.19.3",
-    "./src/evaluation-worker.mjs": "./src/evaluation-worker.mjs?v=0.19.3",
-    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.19.3",
-    "./src/hud.mjs": "./src/hud.mjs?v=0.19.3",
-    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.19.3",
-    "./src/leaderboard.mjs": "./src/leaderboard.mjs?v=0.19.3",
-    "./src/lineups.mjs": "./src/lineups.mjs?v=0.19.3",
-    "./src/map-tools.mjs": "./src/map-tools.mjs?v=0.19.3",
-    "./src/maps.mjs": "./src/maps.mjs?v=0.19.3",
-    "./src/mode-settings.mjs": "./src/mode-settings.mjs?v=0.19.3",
-    "./src/mode-view.mjs": "./src/mode-view.mjs?v=0.19.3",
-    "./src/modes.mjs": "./src/modes.mjs?v=0.19.3",
-    "./src/navigation.mjs": "./src/navigation.mjs?v=0.19.3",
-    "./src/objectives.mjs": "./src/objectives.mjs?v=0.19.3",
-    "./src/opponent-picker.mjs": "./src/opponent-picker.mjs?v=0.19.3",
-    "./src/performance.mjs": "./src/performance.mjs?v=0.19.3",
-    "./src/prompt.mjs": "./src/prompt.mjs?v=0.19.3",
-    "./src/rating-view.mjs": "./src/rating-view.mjs?v=0.19.3",
-    "./src/rating.mjs": "./src/rating.mjs?v=0.19.3",
-    "./src/render.mjs": "./src/render.mjs?v=0.19.3",
-    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.19.3",
-    "./src/replay.mjs": "./src/replay.mjs?v=0.19.3",
-    "./src/report.mjs": "./src/report.mjs?v=0.19.3",
-    "./src/series.mjs": "./src/series.mjs?v=0.19.3",
-    "./src/simulate.mjs": "./src/simulate.mjs?v=0.19.3",
-    "./src/spawns.mjs": "./src/spawns.mjs?v=0.19.3",
-    "./src/storage.mjs": "./src/storage.mjs?v=0.19.3",
-    "./src/timeline.mjs": "./src/timeline.mjs?v=0.19.3",
-    "./src/ui.mjs": "./src/ui.mjs?v=0.19.3",
-    "./src/versions.mjs": "./src/versions.mjs?v=0.19.3"
+    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.20.0",
+    "./src/allocation.mjs": "./src/allocation.mjs?v=0.20.0",
+    "./src/analysis.mjs": "./src/analysis.mjs?v=0.20.0",
+    "./src/app.mjs": "./src/app.mjs?v=0.20.0",
+    "./src/archive.mjs": "./src/archive.mjs?v=0.20.0",
+    "./src/bots.mjs": "./src/bots.mjs?v=0.20.0",
+    "./src/camera-controls.mjs": "./src/camera-controls.mjs?v=0.20.0",
+    "./src/clip-mp4.mjs": "./src/clip-mp4.mjs?v=0.20.0",
+    "./src/clip-video.mjs": "./src/clip-video.mjs?v=0.20.0",
+    "./src/code-editor.mjs": "./src/code-editor.mjs?v=0.20.0",
+    "./src/controller.mjs": "./src/controller.mjs?v=0.20.0",
+    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.20.0",
+    "./src/director-focus.mjs": "./src/director-focus.mjs?v=0.20.0",
+    "./src/director.mjs": "./src/director.mjs?v=0.20.0",
+    "./src/engine.mjs": "./src/engine.mjs?v=0.20.0",
+    "./src/evaluation-pool.mjs": "./src/evaluation-pool.mjs?v=0.20.0",
+    "./src/evaluation-trial.mjs": "./src/evaluation-trial.mjs?v=0.20.0",
+    "./src/evaluation-worker.mjs": "./src/evaluation-worker.mjs?v=0.20.0",
+    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.20.0",
+    "./src/highlights.mjs": "./src/highlights.mjs?v=0.20.0",
+    "./src/hud.mjs": "./src/hud.mjs?v=0.20.0",
+    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.20.0",
+    "./src/leaderboard.mjs": "./src/leaderboard.mjs?v=0.20.0",
+    "./src/lineups.mjs": "./src/lineups.mjs?v=0.20.0",
+    "./src/map-tools.mjs": "./src/map-tools.mjs?v=0.20.0",
+    "./src/maps.mjs": "./src/maps.mjs?v=0.20.0",
+    "./src/mode-settings.mjs": "./src/mode-settings.mjs?v=0.20.0",
+    "./src/mode-view.mjs": "./src/mode-view.mjs?v=0.20.0",
+    "./src/modes.mjs": "./src/modes.mjs?v=0.20.0",
+    "./src/navigation.mjs": "./src/navigation.mjs?v=0.20.0",
+    "./src/objectives.mjs": "./src/objectives.mjs?v=0.20.0",
+    "./src/opponent-picker.mjs": "./src/opponent-picker.mjs?v=0.20.0",
+    "./src/performance.mjs": "./src/performance.mjs?v=0.20.0",
+    "./src/prompt.mjs": "./src/prompt.mjs?v=0.20.0",
+    "./src/rating-view.mjs": "./src/rating-view.mjs?v=0.20.0",
+    "./src/rating.mjs": "./src/rating.mjs?v=0.20.0",
+    "./src/render.mjs": "./src/render.mjs?v=0.20.0",
+    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.20.0",
+    "./src/replay.mjs": "./src/replay.mjs?v=0.20.0",
+    "./src/report.mjs": "./src/report.mjs?v=0.20.0",
+    "./src/series.mjs": "./src/series.mjs?v=0.20.0",
+    "./src/simulate.mjs": "./src/simulate.mjs?v=0.20.0",
+    "./src/spawns.mjs": "./src/spawns.mjs?v=0.20.0",
+    "./src/storage.mjs": "./src/storage.mjs?v=0.20.0",
+    "./src/timeline.mjs": "./src/timeline.mjs?v=0.20.0",
+    "./src/ui.mjs": "./src/ui.mjs?v=0.20.0",
+    "./src/versions.mjs": "./src/versions.mjs?v=0.20.0"
   }
 }
 </script>
 <script type="module">
-  import('./src/app.mjs?v=0.19.3').catch(error=>{
+  import('./src/app.mjs?v=0.20.0').catch(error=>{
     const get=id=>document.getElementById(id);
     get('startupHelp').textContent=location.protocol==='file:'
       ?'请通过网站地址打开，或在项目目录运行 npm run serve 后访问 http://localhost:8080。'

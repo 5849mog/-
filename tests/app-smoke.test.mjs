@@ -1284,3 +1284,39 @@ test('untimed choice is visible, saved per mode and in lineups, while evaluation
  change('roundTime',30);
  assert.equal(by('timer').textContent,'00:30');
 });
+
+test('series highlights advance through match boundaries, save bookmarks and share director settings',async()=>{
+ const {ids,stored,scheduled,nav}=harness(),by=id=>ids.get(id);
+ const choose=(id,value)=>{by(id).value=value;by(id).onchange();};
+ let now=performance.now();
+ function flush(){
+  for(let i=0;scheduled.length&&i<5000;i++)scheduled.shift()(now+=70);
+  assert.equal(scheduled.length,0);
+ }
+ await import('../src/app.mjs?crossMatch');
+ by('allAI').click();choose('cameraMode','split');
+ assert.equal(by('liveDirector').hidden,false);
+ by('liveDirector').click();choose('splitLayout','inset');choose('directorFocus','action');by('doneDirector').click();
+ choose('speed','max');choose('roundTime','30');choose('wins','1');choose('batch','3');
+ by('start').click();flush();
+ const data=()=>JSON.parse(stored.get('ricochet-lab-v2'));
+ const scores=data().history.map(h=>h.score);
+ assert.equal(data().settings.splitLayout,'inset');
+ assert.equal(by('watchHighlights').hidden,false);
+ by('watchHighlights').click();by('replayDirector').click();
+ assert.equal(by('directorFocus').value,'action');
+ by('doneDirector').click();by('starClip').click();
+ assert.equal(by('starClip')['aria-pressed'],'true');
+ flush();
+ assert.match(by('replayTitle').textContent,/第 3 场/);
+ assert.equal(by('playReplay').textContent,'播放');
+ by('starClip').click();by('exitReplay').click();
+ nav.find(x=>x.dataset.view==='historyView').click();
+ assert.match(by('showFavorites').textContent,/2/);
+ by('showFavorites').click();
+ assert.equal(by('clipSelect').options.length,2);
+ flush();
+ by('exitReplay').click();
+ choose('historyGame','crown');assert.ok(by('playlistActions').hidden);
+ assert.deepEqual(data().history.map(h=>h.score),scores);
+});

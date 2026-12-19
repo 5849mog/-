@@ -2,7 +2,8 @@ import {matchFinished,SETTLEMENT_VERSION,maxRoundTicks,validRoundTime,validCompe
 import {validLineups,mergeLineups} from './lineups.mjs';
 import {validEvaluation} from './evaluation.mjs';
 import {customKey,resolveVersion,validVersions,versionOf,updatedVersion,switchVersion,credit} from './versions.mjs';
-import {highlightReel,validReel} from './director.mjs';
+import {directorPreferences} from './director.mjs';
+import {highlightReel,validReel,clipsFor} from './highlights.mjs';
 import {validReplay} from './replay.mjs';
 import {validAllocation} from './allocation.mjs';
 import {RULES} from './engine.mjs';
@@ -108,12 +109,16 @@ function validHistory(input){
  if(input.replay&&(row.roundTime||input.roundTime===0)&&validReplay({...row,replay:input.replay})){
   row.replay=structuredClone(input.replay);
   if(Object.hasOwn(row.replay,'highlights')&&!validReel(row,row.replay.highlights))delete row.replay.highlights;
+  const stars=row.replay.favorites;
+  if(stars!==undefined&&(!Array.isArray(stars)||!stars.length||stars.length>8||new Set(stars).size!==stars.length||
+   !stars.every(t=>row.replay.highlights?.some(c=>c.tick===t))))delete row.replay.favorites;
  }
  return row;
 }
 export function replayFile(match,reel=false){
  const row=validHistory(match);
  if(!row?.replay)throw new Error('这场比赛没有完整回放');
+ delete row.replay.favorites; // Private bookmarks travel with a backup only.
  if(reel)row.replay.highlights??=highlightReel(row);
  return JSON.stringify({type:'ricochet-replay',match:row,...(reel?{watch:'highlights'}:{})});
 }
@@ -122,6 +127,37 @@ export function readReplay(raw){
  const row=validHistory(raw.match);
  if(!row?.replay||!sameData(row,raw.match))throw new Error('回放内容缺失或不匹配');
  return row;
+}
+// Shared replays are encoded once, even if the playlist uses several scenes.
+export function playlistFile(entries){
+ const indexes=new Map(),matches=[];
+ const order=entries.map(({match,clip})=>{
+  if(!indexes.has(match)){
+   const row=validHistory(match);
+   if(!row?.replay)throw new Error('集锦缺少完整回放');
+   delete row.replay.favorites;
+   row.replay.highlights??=highlightReel(row);
+   indexes.set(match,matches.length);matches.push(row);
+  }
+  return [indexes.get(match),clip.tick];
+ });
+ return JSON.stringify({type:'ricochet-playlist',version:1,matches,order});
+}
+export function readPlaylist(raw){
+ const invalid=()=>{throw new Error('跨场集锦的片段或回放无效');};
+ if(raw?.type!=='ricochet-playlist'||raw.version!==1||!Array.isArray(raw.matches)||
+    !raw.matches.length||raw.matches.length>CAP.history||!Array.isArray(raw.order)||
+    !raw.order.length||raw.order.length>raw.matches.length*8)invalid();
+ const matches=raw.matches.map(match=>readReplay({type:'ricochet-replay',match}));
+ const used=new Set(),seen=new Set();
+ const entries=raw.order.map(pair=>{
+  if(!Array.isArray(pair)||pair.length!==2||!pair.every(Number.isSafeInteger))invalid();
+  const [i,tick]=pair,match=matches[i],clip=match?.replay.highlights?.find(c=>c.tick===tick);
+  if(!clip||seen.has(clip))invalid();
+  used.add(i);seen.add(clip);return {match,clip};
+ });
+ if(used.size!==matches.length)invalid();
+ return entries;
 }
 // The score uses the recent archive, but rotating an old report out of the
 // archive should not subtract a finished game from the built-in players.
@@ -169,7 +205,7 @@ export function validateBackup(raw){
   if(!Array.isArray(raw[key]))throw new Error('备份缺少必要数据，请重新导出完整备份');
   if(overflow(key,raw[key]))throw new Error('备份超出本版本容量，已取消恢复');
  }
- const prefs={stickSide:['left','right'],stickZone:['normal','light','wide'],stickSize:['normal','small','large'],aimMode:['auto','manual'],motion:['system','quiet'],cameraMode:['wide','director','split','free'],autoSlow:['auto','off']};
+ const prefs={stickSide:['left','right'],stickZone:['normal','light','wide'],stickSize:['normal','small','large'],aimMode:['auto','manual'],motion:['system','quiet'],cameraMode:['wide','director','split','free'],...directorPreferences};
  for(const [key,choices] of Object.entries(prefs)){
   if(key in settings&&!choices.includes(settings[key]))throw new Error('备份中的操作偏好无效');
  }
@@ -251,6 +287,19 @@ export class Library {
   }
   return stats;
  }
+ toggleClip(match,tick){
+  const h=this.data.history.find(row=>row.id===match.id&&row.ticks===match.ticks);
+  if(!h?.replay)throw new Error('本机未保留这场回放，请先导出集锦。');
+  const highlights=clipsFor(h);
+  if(!highlights.some(c=>c.tick===tick))throw new Error('片段不在本场集锦中');
+  const stars=new Set(h.replay.favorites);
+  if(!stars.delete(tick))stars.add(tick);
+  const replay={...h.replay,highlights};
+  if(stars.size)replay.favorites=[...stars].sort((a,b)=>a-b);
+  else delete replay.favorites;
+  this.commit({...this.data,history:this.data.history.map(row=>row===h?{...row,replay}:row)});
+  return stars.has(tick);
+ }
  recordMatch(input){
   const row=validHistory({...input,date:Date.now()});if(!row)throw new Error('无效对局记录');
   const previous=this.data.history.find(h=>h.id===row.id);
@@ -260,7 +309,11 @@ export class Library {
    if(!sameData(previous.competition,row.competition)||!sameData(previous.seats,row.seats)||!sameData(previous.rounds,row.rounds.slice(0,previous.rounds.length))||
     ['seed','mapKey','spawnOffset','roundTime','roundsToWin','settlementVersion'].some(k=>previous[k]!==row[k]))throw new Error('对局记录与已保存的小局不一致');
   }
-  if(row.replay)row.replay.highlights??=highlightReel(row);
+  if(row.replay){
+   row.replay.highlights??=highlightReel(row);
+   const stars=previous?.replay?.favorites?.filter(t=>row.replay.highlights.some(c=>c.tick===t));
+   if(stars?.length)row.replay.favorites=stars;
+  }
   const algorithms=row.partial||row.competition?this.data.algorithms:this.data.algorithms.map(a=>credit(a,row.seats,row.winner));
   const next={...this.data,algorithms};
   const candidates=[row,...this.data.history.filter(h=>h.id!==row.id)];
@@ -277,11 +330,15 @@ export class Library {
   }
   // Keep normal archive entries even when recordings outgrow local storage.
   const budgets=[1500000,420000];
-  const history=kept.map(h=>{
-   if(!h.replay)return h;
+  // Keep starred sources first within the existing per-source limits.
+  const retained=new Set();
+  for(const h of kept.filter(h=>h.replay).sort((a,b)=>Number(!!b.replay.favorites)-Number(!!a.replay.favorites))){
    const size=h.replay.changes.length*78+JSON.stringify(h.replay.map).length+JSON.stringify(h.replay.highlights??[]).length;
    const k=Number(!!h.evaluationId);
-   if(size<=budgets[k]){budgets[k]-=size;return h;}
+   if(size<=budgets[k]){budgets[k]-=size;retained.add(h);}
+  }
+  const history=kept.map(h=>{
+   if(!h.replay||retained.has(h))return h;
    const {replay,...summary}=h;return summary;
   });
   try{this.commit({...next,history});}

@@ -79,7 +79,7 @@ function showModeRanking(rows,id){
  }));
  if(!result.length)$('modeLeaders').textContent='暂无有效样本';
 }
-export function createArchive({getHistory,openReport,reuse,play}){
+export function createArchive({getHistory,openReport,reuse,play,playClips}){
  const list=$('historyList');
  for(const [id,m] of Object.entries(modes))$('historyGame').append(option(id,m.name));
  let limit=12,rows=[],sourceRef,batch=null,subject=null;
@@ -120,6 +120,10 @@ export function createArchive({getHistory,openReport,reuse,play}){
    list.replaceChildren();
    const n=rows.reduce((a,h)=>a+h.rounds.length,0);
    $('historyCount').textContent=(batch?'本次评测 · ':subject?subject.name+' · ':'')+rows.length+' / '+sourceRef.length+' 份战报 · '+n+' 局 · '+rows.filter(h=>h.replay).length+' 份回放';
+   const count=rows.reduce((n,h)=>n+(h.replay?.favorites?.length??0),0);
+   $('playlistActions').hidden=!rows.some(h=>h.replay);
+   $('showFavorites').hidden=!count;
+   $('showFavorites').textContent='收藏片段 · '+count;
    $('historyReset').hidden=!batch&&!subject&&!query&&[source,mode,flag,sort,game].every(x=>x==='all');
    $('exportHistory').textContent=rows.length===sourceRef.length?'导出战绩 CSV':'导出筛选结果 CSV';
    $('exportHistory').disabled=!rows.length;
@@ -137,6 +141,8 @@ export function createArchive({getHistory,openReport,reuse,play}){
   if(subject){$('historyGame').value=subject.game??'all';$('historyMode').value=subject.mode;$('historySource').value=subject.source;}
  }
  for(const key of fields)$(key)[key==='historySearch'?'oninput':'onchange']=()=>{limit=12;render();};
+ $('showPlaylist').onclick=()=>playClips(rows);
+ $('showFavorites').onclick=()=>playClips(rows,true);
  $('moreHistory').onclick=()=>{limit+=12;render(true);};
  $('historyReset').onclick=()=>{reset();render();};
  $('exportHistory').onclick=()=>download('ricochet-history.csv',historyCsv(rows),'text/csv;charset=utf-8');
