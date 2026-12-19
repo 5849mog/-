@@ -1,5 +1,5 @@
 import {$,option,element} from './ui.mjs';
-import {competition,modes,validBook} from './modes.mjs';
+import {competition,modes,validBook,DEFAULT_ROUND_TIME} from './modes.mjs';
 import {identity} from './analysis.mjs';
 import {seatColor} from './render.mjs';
 
@@ -17,7 +17,7 @@ export function modeSettings({size,roster,apply,resize,error}){
   const p=pages[id];
   config=p?.config??competition({mode:id},Math.max(2,size()));
   $('wins').value=String(p?.wins??(id==='classic'?3:1));
-  $('roundTime').value=String(p?.roundTime??95);
+  $('roundTime').value=String(p?.roundTime??DEFAULT_ROUND_TIME);
  }
  function adjust(){
   if(!config?.teams||config.teams.length===size())return;
@@ -30,7 +30,10 @@ export function modeSettings({size,roster,apply,resize,error}){
   select.value=active;
   const spec=modes[active];
   $('playerCount').min=active==='survival'?1:2;
-  $('modeHelp').textContent=spec.help+(spec.target?' 达标或到时并列，加时最多 10 秒。领先 1 分即胜，到时比精确分。':'');
+  const timed=$('roundTime').value!=='0';
+  const tie=timed?'达标或到时并列':'达标时并列';
+  $('modeHelp').textContent=spec.help+(spec.target?tie+'，加时最多 10 秒。领先 1 分即胜，到时比精确分。':
+   (timed?spec.timed:spec.untimed)??'');
   $('shuffleRelay').hidden=active!=='relay';
   $('modeReset').hidden=!config;
   $('wins').disabled=active==='survival';

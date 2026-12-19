@@ -6,6 +6,7 @@ export const AI_PROMPT = `你正在为原创坦克 AI 竞技平台 Ricochet Lab 
 - 经典模式至少 2 方自由混战，无固定人数上限，无队友。新模式可分队或单人生存。按 playerCount 和数组实际长度遍历，不要写死席位数。x 向右，y 向下，角度以弧度表示，0 向右，π/2 向下。
 - 60Hz 固定步进。地图会按参赛人数自动扩展并补足出生点。根据 state.map 的实际宽高动态适配，出生点按局轮换。墙体为轴对齐矩形。坦克用圆形碰撞，不能穿墙、穿过未淘汰坦克，炮塔和移动独立。
 - 每辆坦克初始 3 HP，半径 17，速度 152 单位/秒；弹丸半径 3、速度 345、开火冷却 0.48 秒，每方最多 6 个活动弹丸，寿命 6 秒，最多 7 次反弹。炮口距坦克中心 28 单位。弹丸撞墙或边界反射；未反弹时不伤自己，反弹后可自伤。经典模式消灭对手，每局最后存活者胜；默认限时 95 秒（可配置，以 state.rules.roundTime 为准）时独占最高 HP 者获胜，否则平局。每回合轮换出生点；先达到获胜局数者胜，最多 15 局。
+- state.rules.roundTime 为 0 表示不限时，常规阶段 state.timeLeft 为 Infinity。计分模式仍需达标，达标并列时照常加时。动态缩圈按默认 95 秒节奏缩至末圈后保持，极限生存持续到全员出局。
 - 所有参数以 state.rules 为准；不要硬编码地图尺寸或只考虑一个敌人。
 
 state 输入（独立快照）：
@@ -27,7 +28,7 @@ Bullet = {id,owner,x,y,vx,vy,bounces,life}
 - control / domination 独占据点 120 tick 后每点每秒得 1 分，争夺或敌方占领中停分。o.zones=[{x,y,radius,owner,claim,progress,contested,holders}]，owner/claim 为队号或 null，progress 为 tick。
 - crown 靠近 o.crown={x,y,holder,idle} 拾取，holder 为席号或 null，持有每秒得 1 分，出局掉落。resource 靠近 o.resources=[{x,y,value}] 收集，到 o.bases=[{x,y,team}] 己方基地 43 单位内交付，出局掉落。两者拾取半径 29。respawn 每淘汰一个对手得 1 分。
 - zone 的 o.ring={x,y,radius,next:{x,y,radius},phase,shrinking}，圈外累计 120 tick 扣 1 HP，最后存活或限时生命最高胜。team 最后存活队或超时总 HP 最高队胜。relay 每队一人依次出场，超时含候补生命。o.lineups=[{team,active,waiting}] 仅公开当前席号与候补数，不提供候补算法或出场表。
-- survival 单人或合作，无对手，o.wave 为波次，o.dangers=[{x,y,radius,at}] 在 at 时圆内扣 1 HP，同帧只扣一次。全队坚持到限时至少一人存活即通关。
+- survival 单人或合作，无对手，o.wave 为波次，o.dangers=[{x,y,radius,at}] 在 at 时圆内扣 1 HP，同帧只扣一次。设有限时时，到时至少一人存活即通关。
 - 开启 radio 时可在动作加 message 字符串，每次决策最多 32 个 UTF-16 单元，下一决策仅队友从 o.messages=[{from,text}] 收到。不提供其他算法源码、私有变量或动作。
 
 返回：{moveX, moveY, aim, fire}

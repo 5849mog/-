@@ -1,5 +1,5 @@
 import {gameSummary} from './objectives.mjs';
-import {resultText,OVERTIME_SECONDS,SETTLEMENT_VERSION} from './modes.mjs';
+import {resultText,maxRoundTicks,SETTLEMENT_VERSION} from './modes.mjs';
 import {Arena,DT,RULES} from './engine.mjs';
 import {validateMap} from './maps.mjs';
 
@@ -28,8 +28,8 @@ export function validReplay(m){
  if(m.settlementVersion!==undefined&&m.settlementVersion!==SETTLEMENT_VERSION)return false;
  if(!r||r.format!==1||!Array.isArray(r.changes)||r.changes.length>500000||
    !m.rounds.length||!m.ticks||m.seed===null||m.ticks!==m.rounds.reduce((v,x)=>v+x.ticks,0)||
-   !m.roundTime||m.roundTime>150||!m.roundsToWin||m.roundsToWin>5||
-   !m.rounds.every(x=>x.ticks>0&&x.ticks<=(m.roundTime+(m.competition?.target?OVERTIME_SECONDS:0))*60&&x.impacts))return false;
+   !Number.isFinite(m.roundTime)||m.roundTime<0||m.roundTime>150||!m.roundsToWin||m.roundsToWin>5||
+   !m.rounds.every(x=>x.ticks>0&&x.ticks<=maxRoundTicks(m.roundTime,m.competition)&&x.impacts))return false;
  if(r.map!==null){try{validateMap(r.map);}catch{return false;}}
  let time=-1,seat=-1;
  for(const c of r.changes){

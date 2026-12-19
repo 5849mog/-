@@ -1,4 +1,4 @@
-import {validCompetition} from './modes.mjs';
+import {validCompetition,validRoundTime} from './modes.mjs';
 // A lineup stores references only. Loading one never runs an algorithm.
 export function validLineup(row){
  if(!row||typeof row!=='object'||Array.isArray(row))return false;
@@ -8,7 +8,7 @@ export function validLineup(row){
   Array.isArray(seats)&&seats.length>=(row.competition?.mode==='survival'?1:2)&&seats.every(text)&&seats.filter(s=>s==='human').length<=1&&
   Number.isSafeInteger(seed)&&seed>=0&&seed<=4294967295&&
   Number.isSafeInteger(spawnOffset)&&spawnOffset>=0&&spawnOffset<seats.length&&
-  [1,3,5].includes(wins)&&[30,60,95,150].includes(roundTime)&&[1,3,5,10,20].includes(batch)&&
+  [1,3,5].includes(wins)&&validRoundTime(roundTime)&&[1,3,5,10,20].includes(batch)&&
   (row.competition?Object.keys(row).length===9&&validCompetition(row.competition,seats.length):Object.keys(row).length===8);
 }
 export function validLineups(rows){

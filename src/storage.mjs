@@ -1,4 +1,4 @@
-import {matchFinished,SETTLEMENT_VERSION,OVERTIME_SECONDS,validCompetition,validGame,validBook,won} from './modes.mjs';
+import {matchFinished,SETTLEMENT_VERSION,maxRoundTicks,validRoundTime,validCompetition,validGame,validBook,won} from './modes.mjs';
 import {validLineups,mergeLineups} from './lineups.mjs';
 import {validEvaluation} from './evaluation.mjs';
 import {customKey,resolveVersion,validVersions,versionOf,updatedVersion,switchVersion,credit} from './versions.mjs';
@@ -79,9 +79,9 @@ function validHistory(input){
   row.competition=structuredClone(c);
   const scores=Array(n).fill(0);
   if(!rounds.length||row.ticks!==rounds.reduce((v,r)=>v+r.ticks,0)||
-   ![1,3,5].includes(row.roundsToWin)||![30,60,95,150].includes(row.roundTime))return null;
+   ![1,3,5].includes(row.roundsToWin)||!validRoundTime(input.roundTime))return null;
   for(const [i,r] of rounds.entries()){
-   if(!r.game||r.round!==i+1||!r.ticks||r.ticks>(row.roundTime+(c.target?OVERTIME_SECONDS:0))*60||
+   if(!r.game||r.round!==i+1||!r.ticks||r.ticks>maxRoundTicks(row.roundTime,c)||
       r.hp.some(v=>v>RULES.health)||scores.some(v=>v>=row.roundsToWin))return null;
    scores.forEach((_,j)=>{if(won(c,j,r.winner))scores[j]++;});
   }
@@ -105,7 +105,7 @@ function validHistory(input){
    row.ticks!==rounds.reduce((t,r)=>t+r.ticks,0))return null;
   row.partial=true;
  }
- if(input.replay&&validReplay({...row,replay:input.replay})){
+ if(input.replay&&(row.roundTime||input.roundTime===0)&&validReplay({...row,replay:input.replay})){
   row.replay=structuredClone(input.replay);
   if(Object.hasOwn(row.replay,'highlights')&&!validReel(row,row.replay.highlights))delete row.replay.highlights;
  }

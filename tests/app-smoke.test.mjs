@@ -1261,3 +1261,26 @@ test('an early target tie shows ten seconds, credits a draw once and starts a fr
  assert.deepEqual(records[0].score,[0,0]);assert.ok(records[0].partial);
  assert.ok(records[0].replay);
 });
+
+test('untimed choice is visible, saved per mode and in lineups, while evaluation stays timed',async()=>{
+ const {ids}=harness(),by=id=>ids.get(id);
+ const change=(id,value)=>{by(id).value=String(value);by(id).onchange();};
+ await import('../src/app.mjs?untimed');
+ assert.ok(by('roundTime').options.some(o=>o.value==='0'));
+ change('roundTime',0);
+ assert.equal(by('timer').textContent,'∞');
+ assert.match(by('rulesBrief').textContent,/不限时/);
+ by('lineupName').value='自由对战';by('saveLineup').click();
+ assert.match(by('lineupHint').textContent,/不限时/);
+ change('competition','survival');
+ assert.equal(by('roundTime').value,'95');
+ change('roundTime',0);
+ assert.match(by('modeHelp').textContent,/全员出局/);
+ change('competition','classic');
+ assert.equal(by('roundTime').value,'0');
+ by('allAI').click();by('openEval').click();
+ assert.equal(by('evalSeconds').value,'95');
+ by('closeEvaluation').click();
+ change('roundTime',30);
+ assert.equal(by('timer').textContent,'00:30');
+});

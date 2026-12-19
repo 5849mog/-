@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0e1014"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.19.2"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0e1014"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.19.3"></head>
 <body>
 <svg style="position:absolute" class="symbols" aria-hidden="true" width="0" height="0" xmlns="http://www.w3.org/2000/svg">
  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></symbol>
@@ -125,7 +125,7 @@
     <button id="openEval" class="link" hidden>标准评测 ↗</button>
     <details id="rules"><summary><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg>比赛规则 <span id="rulesBrief"></span></summary>
     <div class="pair"><div><label for="seed">地图种子</label><input id="seed" type="number" min="0" max="4294967295" value="5849"></div><div><label for="wins">目标胜局</label><select id="wins"><option value="1">1</option><option value="3" selected>3</option><option value="5">5</option></select></div></div>
-    <div class="pair"><div><label for="roundTime">单局限时</label><select id="roundTime"><option value="30">30 秒</option><option value="60">60 秒</option><option value="95" selected>95 秒</option><option value="150">150 秒</option></select></div><div id="batchField"><label for="batch">连战场数</label><select id="batch"><option value="1">1 场</option><option value="3">3 场</option><option value="5">5 场</option><option value="10">10 场</option><option value="20">20 场</option></select></div></div>
+    <div class="pair"><div><label for="roundTime">单局限时</label><select id="roundTime"><option value="30">30 秒</option><option value="60">60 秒</option><option value="95" selected>95 秒</option><option value="150">150 秒</option><option value="0">不限时</option></select></div><div id="batchField"><label for="batch">连战场数</label><select id="batch"><option value="1">1 场</option><option value="3">3 场</option><option value="5">5 场</option><option value="10">10 场</option><option value="20">20 场</option></select></div></div>
     <button class="link" id="rulePrefs">触控与显示 ↗</button>
     <p class="tip"><span id="drawRule">平局不加胜局，继续下一局。最多 15 局，届时比胜局数。</span>提前结束也保留已结算的小局。</p>
     </details>
@@ -371,7 +371,7 @@
      <button id="resetControls" class="link">恢复默认操作</button>
 
 </dialog>
-<footer>Ricochet Lab　·　v0.19.2　·　数据保存在本机浏览器</footer>
+<footer>Ricochet Lab　·　v0.19.3　·　数据保存在本机浏览器</footer>
 <dialog class="panel studio" id="startupError" aria-labelledby="startupTitle">
   <h2 id="startupTitle">未能启动竞技场</h2>
   <p class="tip" id="startupHelp"></p>
@@ -381,54 +381,54 @@
 <script type="importmap">
 {
   "imports": {
-    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.19.2",
-    "./src/allocation.mjs": "./src/allocation.mjs?v=0.19.2",
-    "./src/analysis.mjs": "./src/analysis.mjs?v=0.19.2",
-    "./src/app.mjs": "./src/app.mjs?v=0.19.2",
-    "./src/archive.mjs": "./src/archive.mjs?v=0.19.2",
-    "./src/bots.mjs": "./src/bots.mjs?v=0.19.2",
-    "./src/camera-controls.mjs": "./src/camera-controls.mjs?v=0.19.2",
-    "./src/code-editor.mjs": "./src/code-editor.mjs?v=0.19.2",
-    "./src/controller.mjs": "./src/controller.mjs?v=0.19.2",
-    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.19.2",
-    "./src/director.mjs": "./src/director.mjs?v=0.19.2",
-    "./src/engine.mjs": "./src/engine.mjs?v=0.19.2",
-    "./src/evaluation-pool.mjs": "./src/evaluation-pool.mjs?v=0.19.2",
-    "./src/evaluation-trial.mjs": "./src/evaluation-trial.mjs?v=0.19.2",
-    "./src/evaluation-worker.mjs": "./src/evaluation-worker.mjs?v=0.19.2",
-    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.19.2",
-    "./src/hud.mjs": "./src/hud.mjs?v=0.19.2",
-    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.19.2",
-    "./src/leaderboard.mjs": "./src/leaderboard.mjs?v=0.19.2",
-    "./src/lineups.mjs": "./src/lineups.mjs?v=0.19.2",
-    "./src/map-tools.mjs": "./src/map-tools.mjs?v=0.19.2",
-    "./src/maps.mjs": "./src/maps.mjs?v=0.19.2",
-    "./src/mode-settings.mjs": "./src/mode-settings.mjs?v=0.19.2",
-    "./src/mode-view.mjs": "./src/mode-view.mjs?v=0.19.2",
-    "./src/modes.mjs": "./src/modes.mjs?v=0.19.2",
-    "./src/navigation.mjs": "./src/navigation.mjs?v=0.19.2",
-    "./src/objectives.mjs": "./src/objectives.mjs?v=0.19.2",
-    "./src/opponent-picker.mjs": "./src/opponent-picker.mjs?v=0.19.2",
-    "./src/performance.mjs": "./src/performance.mjs?v=0.19.2",
-    "./src/prompt.mjs": "./src/prompt.mjs?v=0.19.2",
-    "./src/rating-view.mjs": "./src/rating-view.mjs?v=0.19.2",
-    "./src/rating.mjs": "./src/rating.mjs?v=0.19.2",
-    "./src/render.mjs": "./src/render.mjs?v=0.19.2",
-    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.19.2",
-    "./src/replay.mjs": "./src/replay.mjs?v=0.19.2",
-    "./src/report.mjs": "./src/report.mjs?v=0.19.2",
-    "./src/series.mjs": "./src/series.mjs?v=0.19.2",
-    "./src/simulate.mjs": "./src/simulate.mjs?v=0.19.2",
-    "./src/spawns.mjs": "./src/spawns.mjs?v=0.19.2",
-    "./src/storage.mjs": "./src/storage.mjs?v=0.19.2",
-    "./src/timeline.mjs": "./src/timeline.mjs?v=0.19.2",
-    "./src/ui.mjs": "./src/ui.mjs?v=0.19.2",
-    "./src/versions.mjs": "./src/versions.mjs?v=0.19.2"
+    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.19.3",
+    "./src/allocation.mjs": "./src/allocation.mjs?v=0.19.3",
+    "./src/analysis.mjs": "./src/analysis.mjs?v=0.19.3",
+    "./src/app.mjs": "./src/app.mjs?v=0.19.3",
+    "./src/archive.mjs": "./src/archive.mjs?v=0.19.3",
+    "./src/bots.mjs": "./src/bots.mjs?v=0.19.3",
+    "./src/camera-controls.mjs": "./src/camera-controls.mjs?v=0.19.3",
+    "./src/code-editor.mjs": "./src/code-editor.mjs?v=0.19.3",
+    "./src/controller.mjs": "./src/controller.mjs?v=0.19.3",
+    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.19.3",
+    "./src/director.mjs": "./src/director.mjs?v=0.19.3",
+    "./src/engine.mjs": "./src/engine.mjs?v=0.19.3",
+    "./src/evaluation-pool.mjs": "./src/evaluation-pool.mjs?v=0.19.3",
+    "./src/evaluation-trial.mjs": "./src/evaluation-trial.mjs?v=0.19.3",
+    "./src/evaluation-worker.mjs": "./src/evaluation-worker.mjs?v=0.19.3",
+    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.19.3",
+    "./src/hud.mjs": "./src/hud.mjs?v=0.19.3",
+    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.19.3",
+    "./src/leaderboard.mjs": "./src/leaderboard.mjs?v=0.19.3",
+    "./src/lineups.mjs": "./src/lineups.mjs?v=0.19.3",
+    "./src/map-tools.mjs": "./src/map-tools.mjs?v=0.19.3",
+    "./src/maps.mjs": "./src/maps.mjs?v=0.19.3",
+    "./src/mode-settings.mjs": "./src/mode-settings.mjs?v=0.19.3",
+    "./src/mode-view.mjs": "./src/mode-view.mjs?v=0.19.3",
+    "./src/modes.mjs": "./src/modes.mjs?v=0.19.3",
+    "./src/navigation.mjs": "./src/navigation.mjs?v=0.19.3",
+    "./src/objectives.mjs": "./src/objectives.mjs?v=0.19.3",
+    "./src/opponent-picker.mjs": "./src/opponent-picker.mjs?v=0.19.3",
+    "./src/performance.mjs": "./src/performance.mjs?v=0.19.3",
+    "./src/prompt.mjs": "./src/prompt.mjs?v=0.19.3",
+    "./src/rating-view.mjs": "./src/rating-view.mjs?v=0.19.3",
+    "./src/rating.mjs": "./src/rating.mjs?v=0.19.3",
+    "./src/render.mjs": "./src/render.mjs?v=0.19.3",
+    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.19.3",
+    "./src/replay.mjs": "./src/replay.mjs?v=0.19.3",
+    "./src/report.mjs": "./src/report.mjs?v=0.19.3",
+    "./src/series.mjs": "./src/series.mjs?v=0.19.3",
+    "./src/simulate.mjs": "./src/simulate.mjs?v=0.19.3",
+    "./src/spawns.mjs": "./src/spawns.mjs?v=0.19.3",
+    "./src/storage.mjs": "./src/storage.mjs?v=0.19.3",
+    "./src/timeline.mjs": "./src/timeline.mjs?v=0.19.3",
+    "./src/ui.mjs": "./src/ui.mjs?v=0.19.3",
+    "./src/versions.mjs": "./src/versions.mjs?v=0.19.3"
   }
 }
 </script>
 <script type="module">
-  import('./src/app.mjs?v=0.19.2').catch(error=>{
+  import('./src/app.mjs?v=0.19.3').catch(error=>{
     const get=id=>document.getElementById(id);
     get('startupHelp').textContent=location.protocol==='file:'
       ?'请通过网站地址打开，或在项目目录运行 npm run serve 后访问 http://localhost:8080。'

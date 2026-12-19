@@ -47,7 +47,7 @@ export class MatchHud {
   }
   modeHud($('objectiveHud'),arena,seatColor,false);
   const seconds=Math.ceil(arena.timeLeft);
-  write($('timer'),fast?'--:--':pad(Math.floor(seconds/60))+':'+pad(seconds%60));
+  write($('timer'),fast?'--:--':seconds===Infinity?'∞':pad(Math.floor(seconds/60))+':'+pad(seconds%60));
   write($('round'),fast?'':'第 '+arena.round+' 局');
   write($('state'),state);
   write($('mapLabel'),arena.map.name);

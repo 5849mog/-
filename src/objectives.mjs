@@ -1,4 +1,4 @@
-import {side,statsByMode,matchFinished,OVERTIME_SECONDS} from './modes.mjs';
+import {side,statsByMode,matchFinished,OVERTIME_SECONDS,DEFAULT_ROUND_TIME,roundLimit} from './modes.mjs';
 import {reachableSites,travelClear} from './navigation.mjs';
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const pos=({x,y})=>({x,y});
@@ -85,7 +85,7 @@ function spawnResource(o){
  }
 }
 function updateRing(a){
- const o=a.game,u=Math.min(4,a.roundTick/(a.rules.roundTime*60)*4.4);
+ const o=a.game,u=Math.min(4,a.roundTick/((a.rules.roundTime||DEFAULT_ROUND_TIME)*60)*4.4);
  const i=Math.min(3,Math.floor(u)),p=o.rings[i],next=o.rings[i+1];
  const f=Math.max(0,(u-i-.45)/.55);
  const mix=k=>p[k]+(next[k]-p[k])*f;
@@ -102,14 +102,14 @@ function schedulePulse(a){
   o.dangers.push({...pos(p),radius:66+level*4,at:a.roundTick+delay});
  }
 }
-function environment(a){
+function environment(a,limitTicks){
  const o=a.game,k=a.roundTick;
  if(o.ring){
   const phase=o.ring.phase;
   updateRing(a);
   if(phase!==o.ring.phase)mark(a,'第 '+o.ring.phase+' 圈');
  }
- if(o.dangers&&k%600===0&&k<a.rules.roundTime*60){o.wave++;mark(a,'第 '+o.wave+' 波');}
+ if(o.dangers&&k%600===0&&k<limitTicks){o.wave++;mark(a,'第 '+o.wave+' 波');}
  for(const t of a.tanks){
   if(!t.hp)continue;
   const s=o.stats[t.id];s.alive++;
@@ -126,7 +126,7 @@ function environment(a){
   if(harm&&!--t.hp){
    t.vx=t.vy=0;a.events.push({type:'elimination',id:t.id,owner:null});
   }
-  if(o.dangers&&t.hp&&(k%600===0||k>=a.rules.roundTime*60))s.waves=o.wave-(k%600===0&&k<a.rules.roundTime*60?1:0);
+  if(o.dangers&&t.hp&&(k%600===0||k>=limitTicks))s.waves=o.wave-(k%600===0&&k<limitTicks?1:0);
  }
  if(o.dangers&&o.dangers[0]?.at===k)schedulePulse(a);
 }
@@ -283,11 +283,12 @@ export function advanceGame(a){
   const s=o.stats[e.id];s.alive++;
   if(o.ring)s[dist(tanks[e.id],o.ring)>o.ring.radius?'outside':'inside']++;
  }
- environment(a);departures(a);
+ const limitTicks=roundLimit(a.rules.roundTime)*60;
+ environment(a,limitTicks);departures(a);
  const live=tanks.filter(t=>t.hp);
  if(o.zones)o.zones.forEach((z,i)=>capture(a,z,i,live));
  if(o.crown||o.resources)collect(a,live);
- const timeout=k>=a.rules.roundTime*60-1e-6;
+ const timeout=k>=limitTicks-1e-6;
  if(c.mode==='survival'){
   if(!live.length||timeout)end(a,live.length?o.groups[0]:null);
   return;

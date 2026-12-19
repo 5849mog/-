@@ -138,6 +138,7 @@ function persistSettings(){
 }
 const available=k=>k==='human'||Object.hasOwn(botInfo,k)||!!resolveVersion(k,library.data.algorithms);
 const lineupPick=$('lineupPick');
+const roundTimeText=seconds=>seconds===0?'不限时':seconds+' 秒';
 function lineupDetails(){
  const item=library.data.lineups?.find(x=>x.name===lineupPick.value);
  const missing=item&&(!item.seats.every(available)||!$('mapSelect').options.length||
@@ -146,7 +147,7 @@ function lineupDetails(){
  $('deleteLineup').disabled=!item;
  write($('lineupHint'),!item?'记录席位、地图、种子和规则。固定的版本会随方案保留。':missing?
   '缺少方案引用的算法、版本或地图，无法加载。可重新配置后同名保存。':
-  (item.competition?modeName(item.competition)+' · ':'')+item.seats.length+' 席 · '+mapInfo(item.mapKey).name+' · 先胜 '+item.wins+' 局 · '+item.roundTime+' 秒 · 种子 '+item.seed);
+  (item.competition?modeName(item.competition)+' · ':'')+item.seats.length+' 席 · '+mapInfo(item.mapKey).name+' · 先胜 '+item.wins+' 局 · '+roundTimeText(item.roundTime)+' · 种子 '+item.seed);
 }
 function refreshLineups(selected=lineupPick.value){
  const rows=library.data.lineups??[];
@@ -187,7 +188,7 @@ function validateSettings(){
  if(!PRESETS.some(p=>p.id===mapKey)&&!library.data.maps.some(m=>mapKey==='custom:'+m.id))mapKey='classic';
 }
 function rulesBrief(){
- write($('rulesBrief'),(play.active==='survival'?'单次挑战':'先胜 '+$('wins').value+' 局')+' · '+$('roundTime').value+' 秒'+($('batch').disabled?'':' · '+$('batch').value+' 场'));
+ write($('rulesBrief'),(play.active==='survival'?'单次挑战':'先胜 '+$('wins').value+' 局')+' · '+roundTimeText(Number($('roundTime').value))+($('batch').disabled?'':' · '+$('batch').value+' 场'));
 }
 function selected(button,active){
  button.classList.toggle('selected',active);
@@ -410,6 +411,7 @@ $('resetControls').onclick=()=>{
 for(const id of settingIds)$(id).onchange=()=>{
  if(preferences.includes(id)){applyControls();persistSettings();redraw();return;}
  if(id==='speed')updateSpeedAvailability();
+ if(id==='roundTime')play.refresh();
  persistSettings();
  if(id==='cameraMode'){
   follow=-1;lens.reset();updateScore();redraw();return;
@@ -453,7 +455,7 @@ function setMap(key){
 function evaluateRoster(lineup){
  if(running)return toast('请在当前比赛结束后启动标准评测');
  const name=mapInfo(mapKey).name;
- showEvaluation({seats:lineup,map:{name,key:mapKey,map:selectedMap()},seed:getSeed(),seconds:rules().roundTime,
+ showEvaluation({seats:lineup,map:{name,key:mapKey,map:selectedMap()},seed:getSeed(),seconds:rules().roundTime||RULES.roundTime,
   viewBatch,saveGame:match=>library.recordMatch(match),
   retainedClips:id=>library.data.history.filter(h=>h.evaluationId===id&&h.replay).length,
   onClose:()=>{if(currentView==='algorithmsView')renderAlgorithms();},
@@ -763,7 +765,7 @@ function reuseConfig(h){
  play.restore(h.competition);playerCount=h.seats.length;spawnOffset=h.spawnOffset??0;seats=refs;seatPage=0;swapped=null;mapKey=key;
  if(h.seed!==null)$('seed').value=h.seed;
  if([...$('wins').options].some(o=>Number(o.value)===h.roundsToWin))$('wins').value=h.roundsToWin;
- if([...$('roundTime').options].some(o=>Number(o.value)===h.roundTime))$('roundTime').value=h.roundTime;
+ if(h.roundsToWin&&[...$('roundTime').options].some(o=>Number(o.value)===h.roundTime))$('roundTime').value=h.roundTime;
  $('batch').value='1';applyConfig();view('arenaView');toast('已复用阵容及配置');
 }
 const archive=createArchive({getHistory:()=>library.data.history,openReport,reuse:reuseConfig,play:showReplay});

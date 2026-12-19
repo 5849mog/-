@@ -156,3 +156,40 @@ test('a tied fifteenth round ends a match and uses the win tally, not the last r
   }
  }
 });
+
+test('untimed rounds pass the longest preset in every mode, keeping ring and wave progression',()=>{
+ for(const mode of ['classic','team','relay','zone','survival','control','domination','crown','resource','respawn']){
+  const a=create(mode,{},{roundTime:0});
+  if(mode==='zone')assert.equal(a.game.ring.phase,1);
+  a.roundTick=9599;
+  a.step();
+  assert.equal(a.status,'running',mode);
+  assert.equal(a.snapshot(0).timeLeft,Infinity,mode);
+  if(mode==='zone')assert.equal(a.game.ring.phase,4);
+  if(mode==='survival'){
+   assert.equal(a.game.wave,2);
+   assert.equal(a.game.stats[0].waves,1);
+  }
+  if(!a.competition?.target){
+   a.tanks[1].hp=0;
+   if(mode==='survival')a.tanks[0].hp=0;
+   a.step();
+   assert.equal(a.status,'matchOver',mode);
+   assert.equal(a.winner,mode==='survival'?null:0,mode);
+  }
+ }
+});
+
+test('a late target win in an untimed round survives backup and replay',()=>{
+ const a=create('respawn',{target:1},{roundTime:0}),rec=new Recorder(a),lib=db();
+ advance(a,9700);
+ const fire=[{aim:0,fire:true},{}];
+ for(let k=0;k<120&&a.status==='running';k++){rec.capture(a,fire);a.step(fire);}
+ assert.equal(a.winner,0);
+ lib.recordMatch({...series().finishMatch(a),replay:rec.data});
+ const [h]=validateBackup(JSON.parse(lib.export())).history;
+ assert.equal(h.roundTime,0);
+ const playback=new Playback(readReplay(JSON.parse(replayFile(h))));
+ assert.equal(playback.seek(9700).status,'running');
+ assert.equal(playback.seek(h.ticks).winner,0);
+});

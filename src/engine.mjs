@@ -2,7 +2,7 @@
  * Ricochet Lab — deterministic, DOM-independent simulation.
  * Coordinate system: +x right, +y down; angles in radians, clockwise.
  */
-import {competition,matchFinished,SETTLEMENT_VERSION} from './modes.mjs';
+import {competition,matchFinished,SETTLEMENT_VERSION,DEFAULT_ROUND_TIME,roundLimit} from './modes.mjs';
 import {startGame,advanceGame,objectiveState} from './objectives.mjs';
 import {fitArena} from './spawns.mjs';
 import {validateMap, presetMap} from "./maps.mjs";
@@ -11,7 +11,7 @@ export const DT = 1 / 60;
 export const RULES = Object.freeze({
   width: 960, height: 600, tankRadius: 17, tankSpeed: 152,
   turnSpeed: 8, bulletRadius: 3, bulletSpeed: 345, fireCooldown: .48,
-  health: 3, maxBounces: 7, bulletLife: 6, roundTime: 95,
+  health: 3, maxBounces: 7, bulletLife: 6, roundTime: DEFAULT_ROUND_TIME,
   maxBulletsPerTank: 6, roundsToWin: 3, maxRounds: 15
 });
 export const EMPTY_ACTION = Object.freeze({moveX:0,moveY:0,aim:null,fire:false});
@@ -132,7 +132,8 @@ export class Arena {
     this.playerCount=playerCount;this.competition=competition(config,playerCount);
     const offset=Number(spawnOffset);this.spawnOffset=Number.isFinite(offset)?((Math.trunc(offset)%playerCount)+playerCount)%playerCount:0;
     this.rules={...RULES,...rules};
-    for(const key of ['tankRadius','tankSpeed','turnSpeed','bulletRadius','bulletSpeed','fireCooldown','bulletLife','roundTime'])if(!finite(this.rules[key])||this.rules[key]<=0)throw new RangeError('Invalid rule: '+key);
+    for(const key of ['tankRadius','tankSpeed','turnSpeed','bulletRadius','bulletSpeed','fireCooldown','bulletLife'])if(!finite(this.rules[key])||this.rules[key]<=0)throw new RangeError('Invalid rule: '+key);
+    if(!finite(this.rules.roundTime)||this.rules.roundTime<0)throw new RangeError('Invalid rule: roundTime');
     for(const key of ['health','maxBulletsPerTank','roundsToWin','maxRounds'])if(!Number.isInteger(this.rules[key])||this.rules[key]<1)throw new RangeError('Invalid rule: '+key);
     if(!Number.isInteger(this.rules.maxBounces)||this.rules.maxBounces<0)throw new RangeError('Invalid rule: maxBounces');
     this.fixedMap=map?validateMap(map,{radius:this.rules.tankRadius}):null;
@@ -162,7 +163,7 @@ export class Arena {
   nextRound(){if(this.status==='roundOver')this.startRound();}
   get timeLeft(){
     if(this.game?.overtimeEnd!=null)return Math.max(0,this.game.overtimeEnd-this.roundTick)*DT;
-    return Math.max(0,this.rules.roundTime+(this.game?.extra||0)-this.roundTick*DT);
+    return Math.max(0,roundLimit(this.rules.roundTime)+(this.game?.extra||0)-this.roundTick*DT);
   }
   snapshot(id){
     const copy=t=>({...t,radius:this.rules.tankRadius,alive:t.hp>0});
@@ -260,7 +261,7 @@ export class Arena {
     });
     if(this.game){advanceGame(this);return this.events;}
     const alive=this.tanks.filter(t=>t.hp>0);
-    if(alive.length<=1||this.roundTick*DT>=r.roundTime-EPS){
+    if(alive.length<=1||this.roundTick*DT>=roundLimit(r.roundTime)-EPS){
       const hpMax=this.tanks.reduce((max,t)=>Math.max(max,t.hp),0),leaders=this.tanks.filter(t=>t.hp===hpMax&&t.hp>0);
       const winner=leaders.length===1?leaders[0].id:null;
       this.roundWinner=winner;if(winner!==null)this.score[winner]++;

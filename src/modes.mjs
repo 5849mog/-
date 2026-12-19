@@ -2,22 +2,27 @@
 // Unmarked non-classic archives were recorded with the original settlement rules.
 export const SETTLEMENT_VERSION=2;
 export const OVERTIME_SECONDS=10;
+export const DEFAULT_ROUND_TIME=95;
+// Save 0 in JSON. Only live clock and duration calculations use Infinity.
+export const validRoundTime=seconds=>[0,30,60,DEFAULT_ROUND_TIME,150].includes(seconds);
+export const roundLimit=seconds=>seconds===0?Infinity:seconds;
+export const maxRoundTicks=(seconds,c)=>(roundLimit(seconds)+(c?.target?OVERTIME_SECONDS:0))*60;
 export function matchFinished(mode,version,wins,round,rules){
  return wins>=rules.roundsToWin||round>=rules.maxRounds||mode==='survival'||
   (version===1&&mode!=='classic'&&rules.roundsToWin===1);
 }
 export const scoreText=value=>String(Number(value.toFixed(2)));
 export const modes={
- classic:{name:'经典歼灭',help:'2 人以上 · 最后存活或限时内生命最高者胜。'},
+ classic:{name:'经典歼灭',help:'2 人以上 · 最后存活者胜。',timed:'到时比剩余生命。'},
  control:{name:'据点争夺',help:'2–6 人 · 独占 2 秒夺点，每秒 1 分。敌方进入即停分。',target:25,teams:true},
  zone:{name:'动态缩圈',help:'2 人以上 · 虚线预告下一圈，圈外累计 2 秒扣 1 HP。坚持到最后。'},
- team:{name:'团队竞技',help:'推荐 4 人以上 · 队友免伤。最后一队获胜，超时比全队剩余生命。',required:true},
+ team:{name:'团队竞技',help:'推荐 4 人以上 · 队友免伤。最后一队获胜。',timed:'到时比全队剩余生命。',required:true},
  respawn:{name:'无限复活',help:'2 人以上 · 每淘汰一名对手得 1 分，出局后自动归场。',target:8},
  crown:{name:'王冠争夺',help:'推荐 3–6 人 · 靠近拾取，持冠每秒 1 分，出局掉落。',target:25,teams:true},
  resource:{name:'资源争夺',help:'2–8 人 · 收集晶体，回到己方基地交付。出局掉落。',target:15,teams:true},
  domination:{name:'多据点统治',help:'推荐 4 人以上 · 各点独立占领，每点每秒 1 分，可分队协作。',target:50,teams:true},
- survival:{name:'极限生存',help:'1 人或多人合作 · 离开红色预警区，躲过逐波加快的冲击。至少一人坚持到终点即通关。'},
- relay:{name:'AI 接力赛',help:'推荐 6 席 · 各队按席号依次登场，胜者保留状态。全队耗尽出局，超时比剩余总生命。',required:true}
+ survival:{name:'极限生存',help:'1 人或多人合作 · 离开红色预警区，躲过逐波加快的冲击。',timed:'至少一人坚持到终点即通关。',untimed:'不限时，持续挑战至全员出局。'},
+ relay:{name:'AI 接力赛',help:'推荐 6 席 · 各队按席号依次登场，胜者保留状态。全队耗尽出局。',timed:'到时比剩余总生命。',required:true}
 };
 export const modeName=c=>modes[c?.mode??'classic'].name;
 export const teamName=(c,id)=>c.teams?'队 '+(id+1):(id+1)+' 号';
@@ -74,7 +79,7 @@ export const labels={
 export function validBook(book){
  return book&&Object.hasOwn(modes,book.active)&&book.pages&&Object.hasOwn(book.pages,book.active)&&typeof book.pages==='object'&&!Array.isArray(book.pages)&&
  Object.entries(book.pages).every(([id,p])=>Object.hasOwn(modes,id)&&p&&[1,3,5].includes(p.wins)&&
-  [30,60,95,150].includes(p.roundTime)&&(id==='classic'?p.config===null:
+  validRoundTime(p.roundTime)&&(id==='classic'?p.config===null:
   p.config?.mode===id&&validCompetition(p.config,p.config.teams?.length??2)));
 }
 export function validGame(r,c,n){
