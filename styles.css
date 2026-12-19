@@ -723,7 +723,8 @@ body:has(dialog[open]){overflow:hidden}
 #videoProgress{width:100%;height:6px;margin-top:12px;display:block}
 #videoDialog .editor-actions{margin-top:20px}
 #videoDialog .editor-actions button{padding-inline:16px}
-#exportVideo{margin-left:8px}
+#replayTitle{margin-right:auto}
+#videoScope{margin-bottom:12px}
 #playReel[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--tint)}
 .reel-row{margin-top:8px;padding:6px 8px;background:var(--tint);border-radius:10px}
 .reel-row select{background-color:transparent;border-color:transparent;color:var(--accent)}
@@ -734,11 +735,9 @@ body:has(dialog[open]){overflow:hidden}
  #directorPrefs select{font-size:14px;padding-left:8px;padding-right:24px;background-position:right 5px center}
  .playlist-actions{width:100%;justify-content:end}
  .director-row{flex-wrap:wrap}
- .reel-row{display:grid;grid-template-columns:1fr auto auto auto}
- .reel-row #clipSelect{grid-column:1/-1;width:100%}
- .reel-row #starClip{justify-self:start}
- .reel-row #exportReel{grid-column:3}
- .reel-row #exportVideo{grid-column:4}
+ #videoDialog select{font-size:14px;padding-left:8px;padding-right:24px;background-position:right 5px center}
+ #replayDialog .panel-title .link{padding-inline:3px}
+ .reel-row #exportReel{margin-left:4px}
  .director-row #jumpEvent{flex-basis:100%;order:4}
  .camera-tools button{min-height:42px}
 }

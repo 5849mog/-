@@ -95,8 +95,8 @@ export function showReplay(match,{tick=0,seat=-1,reel=false,playlist=null,librar
  toggle.onclick=()=>{if(index<0)startReel();else{pause();chooseClip(-1);queue();}};
  picker.onchange=()=>{chooseClip(Number(picker.value));resume();};
  $('exportVideo').onclick=()=>{
-  if(index<0||failed)return;
-  pause();queue();openVideoExport(entries,index,follow.value);
+  if(failed)return;
+  pause();queue();openVideoExport(match,{entries,index,angle:follow.value});
  };
  $('exportReel').onclick=()=>{
   try{

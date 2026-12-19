@@ -7,6 +7,7 @@ import {cameraControls,directorOptions,openDirectorPrefs} from './camera-control
 import {automatic,directorPreferences} from './director.mjs';
 import {Recorder} from './replay.mjs';
 import {showReplay} from './replay-view.mjs';
+import {openVideoExport} from './clip-video.mjs';
 import {playlistFor} from './highlights.mjs';
 import {$,element,button,option,seatName,download} from './ui.mjs';
 import {showReport} from './report.mjs';
@@ -814,6 +815,7 @@ function openReport(matches){
  },watchReplay);
 }
 $('watchHighlights').onclick=()=>playClips(series.reports);
+$('exportMatchVideo').onclick=()=>openVideoExport(series.reports[0],{angle:$('cameraMode').value});
 $('reviewMatch').onclick=$('lastReport').onclick=()=>openReport(series.reports);
 $('closeReport').onclick=()=>$('report').close();
 const backupDialog=$('backupDialog');
@@ -1061,8 +1063,10 @@ function refresh(){
  write($('configTitle'),running?'下次开局设置':'对局设置');
  const hasReport=!!(series?.completed||series?.partial);
  $('reviewMatch').hidden=!outcome||!hasReport;
- $('watchHighlights').hidden=!outcome||!series?.reports.some(h=>h.replay);
- write($('watchHighlights'),series?.reports.length>1?'连战集锦':'精彩集锦');
+ const reports=series?.reports??[];
+ $('watchHighlights').hidden=!outcome||!reports.some(h=>h.replay);
+ $('exportMatchVideo').hidden=!outcome||reports.length!==1||!reports[0].replay;
+ write($('watchHighlights'),reports.length>1?'连战集锦':'精彩集锦');
  $('openEval').disabled=running;
  $('lastReport').hidden=!!outcome||running||!hasReport;
  $('overlay').hidden=!outcome&&!fast;

@@ -18,8 +18,8 @@ function box(type,...parts){
 const full=(type,flags,...parts)=>box(type,u32(flags),...parts);
 const matrix=table([65536,0,0,0,65536,0,0,0,1<<30]);
 
-export function packMP4(frames,keys,description){
- const n=frames.length;
+export function packMP4(parts,keys,description,sizes=parts.map(f=>f.byteLength)){
+ const n=sizes.length;
  if(!n||keys[0]!==1||!description?.byteLength)throw Error('未收到完整的视频编码数据。');
  const ftyp=box('ftyp','isom',u32(512),'isomiso2avc1mp41');
  const avc1=box('avc1',bytes(6),u16(1),bytes(16),u16(width),u16(height),
@@ -29,7 +29,7 @@ export function packMP4(frames,keys,description){
  const stts=full('stts',0,table([1,n,1]));
  const stss=full('stss',0,u32(keys.length),table(keys));
  const stsc=full('stsc',0,table([1,1,n,1]));
- const stsz=full('stsz',0,u32(0),u32(n),table(frames.map(f=>f.byteLength)));
+ const stsz=full('stsz',0,u32(0),u32(n),table(sizes));
  const mvhd=full('mvhd',0,bytes(8),u32(fps),u32(n),u32(65536),u16(256),bytes(10),matrix,bytes(24),u32(2));
  const tkhd=full('tkhd',7,bytes(8),u32(1),bytes(4),u32(n),bytes(16),matrix,u32(width<<16),u32(height<<16));
  const mdhd=full('mdhd',0,bytes(8),u32(fps),u32(n),u16(0x55c4),u16(0));
@@ -40,16 +40,22 @@ export function packMP4(frames,keys,description){
   const minf=box('minf',full('vmhd',1,bytes(8)),dinf,stbl);
   return box('moov',mvhd,box('trak',tkhd,box('mdia',mdhd,hdlr,minf)));
  }
- const data=new Blob(frames);
- if(data.size>0xffffffff-8)throw Error('视频过大，请减少导出的片段。');
+ const data=new Blob(parts);
+ if(data.size>0xffffffff-8)throw Error('视频过大，请分局或分段导出。');
  const moov=movie(ftyp.size+movie(0).size+8);
  return new Blob([ftyp,moov,box('mdat',data)],{type:'video/mp4'});
 }
 
 export async function avcWriter(canvas){
  if(!globalThis.VideoEncoder?.isConfigSupported||!globalThis.VideoFrame)return null;
- const frames=[],keys=[];
- let description,error,last=-1,submitted=0;
+ // Give completed batches to browser-managed Blob storage instead of
+ // retaining a typed array per frame on the JS heap for an entire match.
+ const parts=[],frames=[],sizes=[],keys=[];
+ let description,error,last=-1,submitted=0,pendingBytes=0;
+ function flushFrames(){
+  if(!frames.length)return;
+  parts.push(new Blob(frames));frames.length=0;pendingBytes=0;
+ }
  const encoderConfig=await VideoEncoder.isConfigSupported(config).catch(()=>null);
  if(!encoderConfig?.supported)return null;
  const encoder=new VideoEncoder({
@@ -59,7 +65,9 @@ export async function avcWriter(canvas){
    if(meta?.decoderConfig?.description)description??=meta.decoderConfig.description;
    const data=bytes(chunk.byteLength);
    chunk.copyTo(data);frames.push(data);
-   if(chunk.type==='key')keys.push(frames.length);
+   sizes.push(data.byteLength);pendingBytes+=data.byteLength;
+   if(chunk.type==='key')keys.push(sizes.length);
+   if(pendingBytes>=2*1024*1024)flushFrames();
   },
   error(e){error=e;}
  });
@@ -77,8 +85,9 @@ export async function avcWriter(canvas){
   async finish(){
    await encoder.flush();
    if(error)throw error;
-   if(frames.length!==submitted)throw Error('编码缺帧，请尝试其他视频格式。');
-   return packMP4(frames,keys,description);
+   if(sizes.length!==submitted)throw Error('编码缺帧，请尝试其他视频格式。');
+   flushFrames();
+   return packMP4(parts,keys,description,sizes);
   },
   close(){if(encoder.state!=='closed')encoder.close();}
  };
