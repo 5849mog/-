@@ -441,6 +441,9 @@ dialog.panel::backdrop{background:#05070bd1;backdrop-filter:blur(5px)}
 body:has(dialog[open]){overflow:hidden}
 .quick-dialog{width:min(440px,94vw);max-height:90dvh;padding:22px}
 .quick-dialog .panel-title{padding-bottom:10px;border-bottom:1px solid var(--line)}
+#copyDialog{width:min(620px,94vw)}
+#copyFallback{width:100%;margin:12px 0;font:16px/1.5 var(--mono);max-height:45dvh;user-select:text}
+#copyDialog .card-actions{flex-wrap:wrap}
 .quick-dialog h3{margin:18px 0 8px}
 .quick-dialog dl{display:grid;grid-template-columns:auto 1fr;gap:10px}
 .quick-dialog dd{text-align:right;margin:0}

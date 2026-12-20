@@ -1,4 +1,5 @@
 import {$} from './ui.mjs';
+import {copyText} from './clipboard.mjs';
 import {write} from './hud.mjs';
 import {checkSource,locateText,markdownSource} from './algorithm-source.mjs';
 
@@ -42,11 +43,9 @@ export function codeTools(message){
  $('copyCode').onclick=async()=>{
   try{
    const text=markdownSource(source.value);
-   try{await navigator.clipboard.writeText(text);message('已复制 JavaScript 代码块。');}
-   catch{const box=$('copyFallback');box.hidden=false;box.value=text;box.focus();box.select();message('请从已选中的代码块手动复制。');}
+   await copyText(text,'JavaScript 代码块','ricochet-algorithm.md',()=>message('已复制 JavaScript 代码块。'));
   }catch(e){message(e.message,true);}
  };
- $('copyFallback').onblur=()=>{$('copyFallback').hidden=true;$('copyFallback').value='';};
  $('wrapSource').onchange=()=>{source.wrap=$('wrapSource').value;};
  for(const key of ['keyup','click','select'])source.addEventListener(key,position);
  source.addEventListener('input',refresh);

@@ -1,4 +1,5 @@
 import {challengeView} from './challenge-view.mjs';
+import {copyText} from './clipboard.mjs';
 import {codeTools} from './code-editor.mjs';
 import {createLeaderboard} from './leaderboard.mjs';
 import {identity} from './analysis.mjs';
@@ -603,12 +604,10 @@ function editAlgorithm(a=null){if(!a)$('resumeBot').hidden=true;botDirty=false;a
 $('newAlgorithm').onclick=()=>openBot();
 ['algorithmSearch','algorithmFilter','algorithmSort'].forEach(id=>$(id).addEventListener(id==='algorithmSearch'?'input':'change',renderAlgorithms));
 for(const [id,body,label] of [['copyPrompt',AI_PROMPT,'AI 开发规范'],['copyProPrompt',PRO_PROMPT,'扩展版 AI 开发规范']]){
- const pre=$(id==='copyPrompt'?'promptText':'proPromptText');
- pre.textContent=body;
- $(id).onclick=async()=>{
-  try{await navigator.clipboard.writeText(body);toast(label+'已复制');}
-  catch{pre.parentElement.open=true;toast('请在展开的规范中手动复制',true);}
- };
+ const pro=id==='copyProPrompt',file=pro?'ricochet-pro.txt':'ricochet.txt';
+ $(pro?'proPromptText':'promptText').textContent=body;
+ $(id).onclick=()=>copyText(body,label,file,()=>toast(label+'已复制'));
+ $(pro?'downloadProPrompt':'downloadPrompt').onclick=()=>download(file,body,'text/plain;charset=utf-8');
 }
 $('loadFile').onclick=()=>$('file').click();
 const unwrapCode=extractSource;
@@ -970,7 +969,7 @@ $('start').onclick=start;$('stop').onclick=stop;
 $('pause').onclick=()=>setPaused(!paused);
 const keySet=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space']);
 window.addEventListener('keydown',e=>{
- if(['report','replayDialog','insights','evaluation','versionDialog','backupDialog','guide','controlPrefs','directorPrefs','opponentPicker'].some(id=>$(id).open))return;
+ if(['copyDialog','report','replayDialog','insights','evaluation','versionDialog','backupDialog','guide','controlPrefs','directorPrefs','opponentPicker'].some(id=>$(id).open))return;
  if(e.isComposing)return;
  if(e.code==='Escape'&&wideEditor&&currentView==='algorithmsView'){expandEditor(false);return;}
  if(e.code==='Escape'&&drag){drag=null;drawEditor();return;}

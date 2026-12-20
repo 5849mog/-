@@ -62,7 +62,9 @@ export class BotController {
     let resolve;const promise=new Promise(r=>resolve=r);
     this.pending={id,resolve,promise,started:performance.now()};
     try{
-      if(this.pro)state={...state,pro:tacticalData(state)};
+      // One controller per match and seat. A relay reserve can start well after tick 0.
+      state={...state,reset:this.decisions===0};
+      if(this.pro)state.pro=tacticalData(state);
       this.worker.postMessage({type:'decide',requestId:id,state});
       if(this.pending)this.timer=setTimeout(()=>this.fail('单次决策超过 '+this.timeout+'ms，已停止该算法'),this.timeout);
     }catch(error){this.fail(error.message);}

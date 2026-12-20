@@ -1444,3 +1444,50 @@ test('a full store leaves the challenge replay available and offers a restorable
  assert.equal(backup.challenges.length,2);
  assert.deepEqual(backup.challenges[1],JSON.parse(before).challenges[0]);
 });
+
+test('copy fallback uses the selected text, allows retries and downloads both prompt variants and code',async t=>{
+ const {ids}=harness(),by=id=>ids.get(id);
+ const old=Object.getOwnPropertyDescriptor(globalThis,'navigator'),timeout=globalThis.setTimeout;
+ t.after(()=>{if(old)Object.defineProperty(globalThis,'navigator',old);else delete globalThis.navigator;});
+ t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>timeout(fn,ms,...args).unref());
+ let blob;
+ t.mock.method(URL,'createObjectURL',v=>{blob=v;return 'blob:copy';});
+ const browser={clipboard:{writeText:async()=>{throw new Error('permission denied');}}};
+ Object.defineProperty(globalThis,'navigator',{configurable:true,value:browser});
+ await import('../src/app.mjs?copyFallback');
+ const box=by('copyFallback'),dialog=by('copyDialog');
+ let selection='',copied='';
+ box.select=()=>{selection=box.value;};
+ box.setSelectionRange=(a,b)=>{selection=box.value.slice(a,b);};
+ document.execCommand=command=>{
+  assert.equal(command,'copy');assert.equal(dialog.open,true);
+  copied=selection;return true;
+ };
+ await by('copyPrompt').onclick();
+ assert.equal(copied,by('promptText').textContent);
+ assert.ok(!dialog.open);assert.equal(box.value,'');
+ delete browser.clipboard;
+ document.execCommand=()=>false;
+ await by('copyProPrompt').onclick();
+ assert.equal(dialog.open,true);
+ const pro=by('proPromptText').textContent;
+ assert.equal(selection,pro);
+ selection='';by('selectCopy').click();assert.equal(selection,pro);
+ by('downloadCopy').click();assert.equal(await blob.text(),pro);
+ document.execCommand=()=>{throw Error('blocked');};
+ await by('retryCopy').onclick();
+ assert.equal(dialog.open,true);assert.equal(box.value,pro);
+ browser.clipboard={writeText:async text=>{copied=text;}};
+ await by('retryCopy').onclick();assert.equal(copied,pro);
+ assert.ok(!dialog.open);assert.equal(box.value,'');
+ delete browser.clipboard;delete document.execCommand;
+ by('source').value='function decide(s){return {moveX:1}}';
+ await by('copyCode').onclick();
+ assert.ok(dialog.open);
+ assert.equal(selection,'```javascript\n'+by('source').value+'\n```');
+ by('closeCopy').click();assert.ok(!dialog.open);
+ for(const [button,pre] of [['downloadPrompt','promptText'],['downloadProPrompt','proPromptText']]){
+  by(button).click();
+  assert.equal(await blob.text(),by(pre).textContent);
+ }
+});

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0e1014"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.21.1"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0e1014"><title>Ricochet Lab · AI 坦克竞技平台</title><link rel="stylesheet" href="./styles.css?v=0.21.2"></head>
 <body>
 <svg style="position:absolute" class="symbols" aria-hidden="true" width="0" height="0" xmlns="http://www.w3.org/2000/svg">
  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></symbol>
@@ -205,8 +205,8 @@
    <div class="head-actions"><button id="resumeBot" aria-controls="botEditor" hidden>继续编辑</button><button id="newAlgorithm" class="primary" aria-controls="botEditor"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>新建算法</button></div></div>
   <section class="panel guidance"><button id="copyPrompt" class="primary"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>复制 AI 开发规范</button>
    <button id="copyProPrompt"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>复制扩展版 · Pro</button>
-   <details><summary>查看规范</summary><pre id="promptText"></pre></details>
-   <details><summary>查看扩展版</summary><p>首行加 <code>// @ricochet-pro</code> 即可使用弹道预测、威胁距离、绕墙建议和挑战关卡数据。</p><pre id="proPromptText"></pre></details>
+   <details><summary>查看规范</summary><button id="downloadPrompt" class="link">下载基础版 TXT</button><pre id="promptText"></pre></details>
+   <details><summary>查看扩展版</summary><button id="downloadProPrompt" class="link">下载扩展版 TXT</button><p>首行加 <code>// @ricochet-pro</code> 即可使用弹道预测、威胁距离、绕墙建议和挑战关卡数据。</p><pre id="proPromptText"></pre></details>
   </section>
   <details class="fold" id="leaderboard">
    <summary><svg class="icon" aria-hidden="true"><use href="#i-award"/></svg>综合指数榜</summary>
@@ -235,7 +235,6 @@
    <div class="tool-bar"><input type="search" id="sourceQuery" aria-label="查找源码" placeholder="查找源码，区分大小写"><button id="sourcePrev">上一个</button><button id="sourceNext">下一个</button></div>
    <div class="tool-bar"><input type="number" id="sourceLine" min="1" placeholder="行号" aria-label="行号"><button id="gotoLine">跳转</button><select id="wrapSource" aria-label="代码换行"><option value="soft">自动换行</option><option value="off">横向滚动</option></select></div>
    <div class="editor-actions"><button id="checkCode">检查语法</button><button id="copyCode">复制 Markdown</button><button id="saveCopy" hidden>另存为新算法</button></div>
-   <textarea id="copyFallback" readonly hidden aria-label="复制代码块"></textarea>
    <p class="tip">Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Enter 试运行。查找时按 Enter 找下一个，Shift + Enter 找上一个。</p>
   </details>
   <div class="editor-actions"><button id="loadFile">导入 .js</button><button id="downloadCode">导出 JS</button><button id="testAlgorithm">试运行</button><button id="saveAlgorithm" class="primary">保存算法</button><input id="file" type="file" accept=".js,.mjs,text/javascript,text/plain" hidden></div>
@@ -294,6 +293,12 @@
  <details id="modeRanks" hidden><summary>玩法成绩榜</summary><p class="tip" id="modeBasis"></p><div id="modeLeaders"></div></details>
  <div id="historyList" class="library-list"></div><button id="moreHistory" class="wide" hidden>加载更多</button><p class="tip">日常和标准评测各保留最近 100 份战报。回放优先保留近期比赛，请及时导出重要回放。换设备时请先导出完整备份。</p></section>
 </main>
+<dialog class="panel quick-dialog" id="copyDialog" aria-labelledby="copyTitle" aria-describedby="copyHint">
+ <div class="panel-title"><h2 id="copyTitle">复制文本</h2><button class="link" id="closeCopy">关闭</button></div>
+ <p id="copyHint" role="status"></p>
+ <textarea id="copyFallback" readonly spellcheck="false" aria-label="待复制的完整文本" rows="10"></textarea>
+ <div class="card-actions"><button id="retryCopy" class="primary">再次复制</button><button id="selectCopy">全选</button><button id="downloadCopy">下载文本</button></div>
+</dialog>
 <dialog class="panel" id="report" aria-labelledby="reportTitle">
   <div class="panel-title">
     <h2 id="reportTitle">实战分析</h2>
@@ -475,7 +480,7 @@
  <p class="tip">实况与回放共用。开启系统「减少动态效果」后，镜头自动放缓并关闭慢动作。</p>
  <div class="editor-actions"><button id="resetDirector" class="link">恢复默认</button><button id="doneDirector" class="primary">完成</button></div>
 </dialog>
-<footer>Ricochet Lab　·　v0.21.1　·　数据保存在本机浏览器</footer>
+<footer>Ricochet Lab　·　v0.21.2　·　数据保存在本机浏览器</footer>
 <dialog class="panel studio" id="startupError" aria-labelledby="startupTitle">
   <h2 id="startupTitle">未能启动竞技场</h2>
   <p class="tip" id="startupHelp"></p>
@@ -485,64 +490,65 @@
 <script type="importmap">
 {
   "imports": {
-    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.21.1",
-    "./src/allocation.mjs": "./src/allocation.mjs?v=0.21.1",
-    "./src/analysis.mjs": "./src/analysis.mjs?v=0.21.1",
-    "./src/app.mjs": "./src/app.mjs?v=0.21.1",
-    "./src/archive.mjs": "./src/archive.mjs?v=0.21.1",
-    "./src/bots.mjs": "./src/bots.mjs?v=0.21.1",
-    "./src/camera-controls.mjs": "./src/camera-controls.mjs?v=0.21.1",
-    "./src/challenge-records.mjs": "./src/challenge-records.mjs?v=0.21.1",
-    "./src/challenge-render.mjs": "./src/challenge-render.mjs?v=0.21.1",
-    "./src/challenge-view.mjs": "./src/challenge-view.mjs?v=0.21.1",
-    "./src/challenge.mjs": "./src/challenge.mjs?v=0.21.1",
-    "./src/clip-mp4.mjs": "./src/clip-mp4.mjs?v=0.21.1",
-    "./src/clip-video.mjs": "./src/clip-video.mjs?v=0.21.1",
-    "./src/code-editor.mjs": "./src/code-editor.mjs?v=0.21.1",
-    "./src/controller.mjs": "./src/controller.mjs?v=0.21.1",
-    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.21.1",
-    "./src/director-focus.mjs": "./src/director-focus.mjs?v=0.21.1",
-    "./src/director.mjs": "./src/director.mjs?v=0.21.1",
-    "./src/engine.mjs": "./src/engine.mjs?v=0.21.1",
-    "./src/evaluation-pool.mjs": "./src/evaluation-pool.mjs?v=0.21.1",
-    "./src/evaluation-trial.mjs": "./src/evaluation-trial.mjs?v=0.21.1",
-    "./src/evaluation-worker.mjs": "./src/evaluation-worker.mjs?v=0.21.1",
-    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.21.1",
-    "./src/highlights.mjs": "./src/highlights.mjs?v=0.21.1",
-    "./src/hud.mjs": "./src/hud.mjs?v=0.21.1",
-    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.21.1",
-    "./src/leaderboard.mjs": "./src/leaderboard.mjs?v=0.21.1",
-    "./src/lineups.mjs": "./src/lineups.mjs?v=0.21.1",
-    "./src/local-pack.mjs": "./src/local-pack.mjs?v=0.21.1",
-    "./src/map-tools.mjs": "./src/map-tools.mjs?v=0.21.1",
-    "./src/maps.mjs": "./src/maps.mjs?v=0.21.1",
-    "./src/mode-settings.mjs": "./src/mode-settings.mjs?v=0.21.1",
-    "./src/mode-view.mjs": "./src/mode-view.mjs?v=0.21.1",
-    "./src/modes.mjs": "./src/modes.mjs?v=0.21.1",
-    "./src/navigation.mjs": "./src/navigation.mjs?v=0.21.1",
-    "./src/objectives.mjs": "./src/objectives.mjs?v=0.21.1",
-    "./src/opponent-picker.mjs": "./src/opponent-picker.mjs?v=0.21.1",
-    "./src/performance.mjs": "./src/performance.mjs?v=0.21.1",
-    "./src/pro.mjs": "./src/pro.mjs?v=0.21.1",
-    "./src/prompt.mjs": "./src/prompt.mjs?v=0.21.1",
-    "./src/rating-view.mjs": "./src/rating-view.mjs?v=0.21.1",
-    "./src/rating.mjs": "./src/rating.mjs?v=0.21.1",
-    "./src/render.mjs": "./src/render.mjs?v=0.21.1",
-    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.21.1",
-    "./src/replay.mjs": "./src/replay.mjs?v=0.21.1",
-    "./src/report.mjs": "./src/report.mjs?v=0.21.1",
-    "./src/series.mjs": "./src/series.mjs?v=0.21.1",
-    "./src/simulate.mjs": "./src/simulate.mjs?v=0.21.1",
-    "./src/spawns.mjs": "./src/spawns.mjs?v=0.21.1",
-    "./src/storage.mjs": "./src/storage.mjs?v=0.21.1",
-    "./src/timeline.mjs": "./src/timeline.mjs?v=0.21.1",
-    "./src/ui.mjs": "./src/ui.mjs?v=0.21.1",
-    "./src/versions.mjs": "./src/versions.mjs?v=0.21.1"
+    "./src/algorithm-source.mjs": "./src/algorithm-source.mjs?v=0.21.2",
+    "./src/allocation.mjs": "./src/allocation.mjs?v=0.21.2",
+    "./src/analysis.mjs": "./src/analysis.mjs?v=0.21.2",
+    "./src/app.mjs": "./src/app.mjs?v=0.21.2",
+    "./src/archive.mjs": "./src/archive.mjs?v=0.21.2",
+    "./src/bots.mjs": "./src/bots.mjs?v=0.21.2",
+    "./src/camera-controls.mjs": "./src/camera-controls.mjs?v=0.21.2",
+    "./src/challenge-records.mjs": "./src/challenge-records.mjs?v=0.21.2",
+    "./src/challenge-render.mjs": "./src/challenge-render.mjs?v=0.21.2",
+    "./src/challenge-view.mjs": "./src/challenge-view.mjs?v=0.21.2",
+    "./src/challenge.mjs": "./src/challenge.mjs?v=0.21.2",
+    "./src/clip-mp4.mjs": "./src/clip-mp4.mjs?v=0.21.2",
+    "./src/clip-video.mjs": "./src/clip-video.mjs?v=0.21.2",
+    "./src/clipboard.mjs": "./src/clipboard.mjs?v=0.21.2",
+    "./src/code-editor.mjs": "./src/code-editor.mjs?v=0.21.2",
+    "./src/controller.mjs": "./src/controller.mjs?v=0.21.2",
+    "./src/decision-frame.mjs": "./src/decision-frame.mjs?v=0.21.2",
+    "./src/director-focus.mjs": "./src/director-focus.mjs?v=0.21.2",
+    "./src/director.mjs": "./src/director.mjs?v=0.21.2",
+    "./src/engine.mjs": "./src/engine.mjs?v=0.21.2",
+    "./src/evaluation-pool.mjs": "./src/evaluation-pool.mjs?v=0.21.2",
+    "./src/evaluation-trial.mjs": "./src/evaluation-trial.mjs?v=0.21.2",
+    "./src/evaluation-worker.mjs": "./src/evaluation-worker.mjs?v=0.21.2",
+    "./src/evaluation.mjs": "./src/evaluation.mjs?v=0.21.2",
+    "./src/highlights.mjs": "./src/highlights.mjs?v=0.21.2",
+    "./src/hud.mjs": "./src/hud.mjs?v=0.21.2",
+    "./src/lab-view.mjs": "./src/lab-view.mjs?v=0.21.2",
+    "./src/leaderboard.mjs": "./src/leaderboard.mjs?v=0.21.2",
+    "./src/lineups.mjs": "./src/lineups.mjs?v=0.21.2",
+    "./src/local-pack.mjs": "./src/local-pack.mjs?v=0.21.2",
+    "./src/map-tools.mjs": "./src/map-tools.mjs?v=0.21.2",
+    "./src/maps.mjs": "./src/maps.mjs?v=0.21.2",
+    "./src/mode-settings.mjs": "./src/mode-settings.mjs?v=0.21.2",
+    "./src/mode-view.mjs": "./src/mode-view.mjs?v=0.21.2",
+    "./src/modes.mjs": "./src/modes.mjs?v=0.21.2",
+    "./src/navigation.mjs": "./src/navigation.mjs?v=0.21.2",
+    "./src/objectives.mjs": "./src/objectives.mjs?v=0.21.2",
+    "./src/opponent-picker.mjs": "./src/opponent-picker.mjs?v=0.21.2",
+    "./src/performance.mjs": "./src/performance.mjs?v=0.21.2",
+    "./src/pro.mjs": "./src/pro.mjs?v=0.21.2",
+    "./src/prompt.mjs": "./src/prompt.mjs?v=0.21.2",
+    "./src/rating-view.mjs": "./src/rating-view.mjs?v=0.21.2",
+    "./src/rating.mjs": "./src/rating.mjs?v=0.21.2",
+    "./src/render.mjs": "./src/render.mjs?v=0.21.2",
+    "./src/replay-view.mjs": "./src/replay-view.mjs?v=0.21.2",
+    "./src/replay.mjs": "./src/replay.mjs?v=0.21.2",
+    "./src/report.mjs": "./src/report.mjs?v=0.21.2",
+    "./src/series.mjs": "./src/series.mjs?v=0.21.2",
+    "./src/simulate.mjs": "./src/simulate.mjs?v=0.21.2",
+    "./src/spawns.mjs": "./src/spawns.mjs?v=0.21.2",
+    "./src/storage.mjs": "./src/storage.mjs?v=0.21.2",
+    "./src/timeline.mjs": "./src/timeline.mjs?v=0.21.2",
+    "./src/ui.mjs": "./src/ui.mjs?v=0.21.2",
+    "./src/versions.mjs": "./src/versions.mjs?v=0.21.2"
   }
 }
 </script>
 <script type="module">
-  import('./src/app.mjs?v=0.21.1').catch(error=>{
+  import('./src/app.mjs?v=0.21.2').catch(error=>{
     const get=id=>document.getElementById(id);
     get('startupHelp').textContent=location.protocol==='file:'
       ?'请通过网站地址打开，或在项目目录运行 npm run serve 后访问 http://localhost:8080。'
