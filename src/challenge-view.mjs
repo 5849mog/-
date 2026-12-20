@@ -1,10 +1,10 @@
 import {ChallengeArena,challengeRules,courses,levels,densities,ranked,stars} from './challenge.mjs';
-import {ChallengeTape,challengeRecord,bestScores} from './challenge-records.mjs';
+import {ChallengeTape,challengeRecord,bestScores,challengeHistory} from './challenge-records.mjs';
 import {BotController,DecisionGate} from './controller.mjs';
 import {seatControl} from './opponent-picker.mjs';
 import {customKey,resolveVersion,pinVersion} from './versions.mjs';
 import {renderArena,seatColor} from './render.mjs';
-import {$,option,element,button} from './ui.mjs';
+import {$,option,element,button,download} from './ui.mjs';
 import {write} from './hud.mjs';
 
 const seconds=ticks=>(ticks/60).toFixed(2)+' 秒';
@@ -22,6 +22,7 @@ export function challengeView({library,info,roster}){
  const start=$('courseStart'),pause=$('coursePause'),stop=$('courseStop'),rules=$('courseRules');
  const seats=$('courseSeats'),scores=$('courseScores'),history=$('courseHistory');
  let arena,config,team=[],refs=['pursuit'],overrides={},human=-1,latest,controllers=[],gate,tape,replay;
+ let unsaved=false;
  let active=false,paused=false,visible=false,scheduled=false,previous=0,acc=0,lastPaint=0,errors=[],state='准备就绪';
  const keys=new Set();
  let drag=null;
@@ -112,6 +113,7 @@ export function challengeView({library,info,roster}){
   start.hidden=active;pause.hidden=stop.hidden=!active;
   $('courseFields').disabled=active;$('courseReset').disabled=active;
   $('courseReplay').hidden=active||!latest?.changes;
+  $('courseBackup').hidden=active||!latest||!unsaved;
   speed.disabled=human>=0&&!replay;
   if(speed.disabled)speed.value='1';
   write(start,latest?'再挑战一次':'开始挑战');
@@ -185,7 +187,7 @@ export function challengeView({library,info,roster}){
    replay=record;
    if(record){team=record.rows;human=team.findIndex(s=>s.key==='human');}
    else{
-    latest=null;config=read();team=refs.slice(0,config.players).map(seatInfo);
+    latest=null;unsaved=false;config=read();team=refs.slice(0,config.players).map(seatInfo);
     human=refs.slice(0,config.players).indexOf('human');
    }
    arena=new ChallengeArena(record?.config??config);
@@ -217,7 +219,13 @@ export function challengeView({library,info,roster}){
    state=complete?'挑战结束':'已停止 · 未记分';
    if(complete&&!errors.some(Boolean)){
     latest=challengeRecord(arena,team,tape.changes);
-    try{library.recordChallenge(latest);}catch(e){error($('courseError'),e.message);}
+    try{
+     const saved=library.recordChallenge(latest);
+     if(!saved.changes)state+=latest.changes?' · 已保存成绩，回放仅本次可看':' · 仅保存成绩';
+    }catch(e){
+     unsaved=true;state='挑战结束 · 成绩未写入本机';
+     error($('courseError'),e.message+' 请在换关、重开或刷新前下载含本次成绩的完整备份。');
+    }
    }
   }
   tape=null;controls();draw();records();
@@ -280,6 +288,10 @@ export function challengeView({library,info,roster}){
  canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(e.pointerId===drag?.id)drag=null;};
  start.onclick=()=>launch();pause.onclick=()=>pauseRun(!paused);stop.onclick=()=>finish(false);
  $('courseReplay').onclick=()=>launch(latest);
+ $('courseBackup').onclick=()=>{
+  const challenges=challengeHistory([latest,...(library.data.challenges??[])]);
+  download('ricochet-lab-backup-'+latest.date+'.json',JSON.stringify({...library.data,challenges}));
+ };
  $('courseSetupLink').onclick=()=>$('courseSetup').scrollIntoView?.();
  $('courseReturn').onclick=()=>$('challengeStage').scrollIntoView?.();
  return {

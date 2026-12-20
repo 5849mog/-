@@ -1414,3 +1414,33 @@ test('challenge tab, independent history, replay, rule editing and both prompt c
  assert.equal(clipboard[0],by('promptText').textContent);assert.doesNotMatch(clipboard[0],/@ricochet-pro/);
  assert.equal(clipboard[1],by('proPromptText').textContent);assert.match(clipboard[1],/@ricochet-pro/);
 });
+
+test('a full store leaves the challenge replay available and offers a restorable emergency backup',async t=>{
+ const {ids,nav,scheduled,stored}=harness(),by=id=>ids.get(id);
+ const timeout=globalThis.setTimeout;
+ t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>timeout(fn,ms,...args).unref());
+ let blob;
+ t.mock.method(URL,'createObjectURL',v=>{blob=v;return 'blob:emergency';});
+ await import('../src/app.mjs?courseQuota');
+ nav.find(n=>n.dataset.view==='challengeView').click();
+ const play=()=>{
+  by('courseSpeed').value='max';by('courseStart').click();
+  let now=performance.now();
+  for(let i=0;scheduled.length&&i<800;i++)scheduled.shift()(now+=90);
+  assert.equal(scheduled.length,0);
+ };
+ play();
+ assert.equal(by('courseBackup').hidden,true);
+ const before=stored.get('ricochet-lab-v2');
+ window.localStorage.setItem=()=>{throw new DOMException('The quota has been exceeded.','QuotaExceededError');};
+ play();
+ assert.equal(stored.get('ricochet-lab-v2'),before);
+ assert.equal(by('courseReplay').hidden,false);
+ assert.equal(by('courseBackup').hidden,false);
+ assert.match(by('courseState').textContent,/成绩未写入本机/);
+ by('courseBackup').click();
+ const {validateBackup}=await import('../src/storage.mjs');
+ const backup=validateBackup(JSON.parse(await blob.text()));
+ assert.equal(backup.challenges.length,2);
+ assert.deepEqual(backup.challenges[1],JSON.parse(before).challenges[0]);
+});

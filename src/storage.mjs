@@ -1,4 +1,5 @@
 import {matchFinished,SETTLEMENT_VERSION,maxRoundTicks,validRoundTime,validCompetition,validGame,validBook,won} from './modes.mjs';
+import {isPacked,packLocal,unpackLocal} from './local-pack.mjs';
 import {challengeHistory,validChallengeRecord} from './challenge-records.mjs';
 import {validLineups,mergeLineups} from './lineups.mjs';
 import {validEvaluation} from './evaluation.mjs';
@@ -226,13 +227,17 @@ export function validateBackup(raw){
  next.settings=structuredClone(settings);
  return next;
 }
+function quotaError(e){
+ return e?.name==='QuotaExceededError'||e?.name==='NS_ERROR_DOM_QUOTA_REACHED'||
+  e?.code===22||e?.code===1014||/quota.*exceed/i.test(e?.message);
+}
 export class Library {
  constructor(storage){
    this.storage=storage;this.warning='';this.lastRead=null;
    let raw=null;
    try{
      this.lastRead=storage.getItem(STORAGE_KEY)??null;
-     raw=JSON.parse(this.lastRead);
+     raw=JSON.parse(unpackLocal(this.lastRead));
    }catch{this.warning='无法读取浏览器存储，请先从完整备份恢复。';}
    this.data=sanitize(raw);
  }
@@ -242,11 +247,26 @@ export class Library {
  }
  commit(next,restore=false){
    if(this.warning&&!restore)throw new Error(this.warning);
-   const text=JSON.stringify(next);
-   this.assertCurrent();
-   if(text!==this.lastRead){
-     try{this.storage.setItem(STORAGE_KEY,text);}
-     catch(e){throw new Error('浏览器存储失败（可能空间不足或被禁用）：'+e.message);}
+   const json=JSON.stringify(next);
+   const packed=isPacked(this.lastRead);
+   let text=packed?packLocal(json):json;
+   // Never remove the old key to make space. Compare again after compression
+   // in case a different tab committed while we were preparing the retry.
+   const write=()=>{
+    this.assertCurrent();
+    if(text===this.lastRead)return;
+    try{this.storage.setItem(STORAGE_KEY,text);}
+    catch(cause){
+     const message=quotaError(cause)?'本地存储空间不足，原存档已保留。':'浏览器存储失败，请检查网站存储权限。';
+     throw new Error(message+cause.message,{cause});
+    }
+   };
+   try{write();}
+   catch(e){
+    if(packed||!quotaError(e.cause))throw e;
+    text=packLocal(json);
+    if(text===json)throw e;
+    write();
    }
    this.lastRead=text;this.data=next;this.warning='';
  }
@@ -345,7 +365,7 @@ export class Library {
   });
   try{this.commit({...next,history});}
   catch(e){
-   if(!e.message.includes('存储失败'))throw e;
+   if(!quotaError(e.cause))throw e;
    // Drop optional recordings before sacrificing a finished score. Never
    // mutate existing objects, even when the second write also fails.
    const strip=index=>{const {replay,...summary}=history[index];history[index]=summary;};
@@ -361,10 +381,11 @@ export class Library {
   const challenges=challengeHistory([row,...(this.data.challenges??[])]);
   try{this.commit({...this.data,challenges});}
   catch(e){
-   if(!e.message.includes('存储失败')||!challenges[0].changes)throw e;
+   if(!quotaError(e.cause)||!challenges[0].changes)throw e;
    const {changes,...summary}=challenges[0];
    this.commit({...this.data,challenges:[summary,...(this.data.challenges??[]).slice(0,59)]});
   }
+  return this.data.challenges[0];
  }
  export(){return JSON.stringify(this.data);}
  import(raw,{mode='restore'}={}){
