@@ -125,8 +125,9 @@ function nearbyTanks(tanks,r,width){
  };
 }
 export class Arena {
+  static minimumPlayers=2;
   constructor({seed=1,rules={},playerCount=2,map=null,spawnOffset=0,competition:config=null,settlementVersion=SETTLEMENT_VERSION}={}) {
-    if(!Number.isSafeInteger(playerCount)||playerCount<(config?.mode==='survival'?1:2))throw new RangeError("参赛人数必须为至少 2 的整数");
+    if(!Number.isSafeInteger(playerCount)||playerCount<(config?.mode==='survival'?1:this.constructor.minimumPlayers))throw new RangeError("参赛人数必须为至少 2 的整数");
     if(![1,SETTLEMENT_VERSION].includes(settlementVersion))throw new RangeError('不支持的结算规则版本');
     this.settlementVersion=settlementVersion;
     this.playerCount=playerCount;this.competition=competition(config,playerCount);
@@ -185,8 +186,8 @@ export class Arena {
       rules:{...this.rules},self:copy(self),opponent:nearest?copy(nearest):{...copy(self),id:-1,hp:0,alive:false},opponents:opponents.map(copy),
       tanks:(this.competition?.mode==='relay'?this.tanks.filter(t=>!t.waiting):this.tanks).map(copy),bullets:this.bullets.map(b=>({...b})),score:[...this.score]};
   }
-  step(actions=[]){
-    if(this.status!=='running')return [];
+  // Challenges share collision handling and the fixed time step, with their own settlement.
+  advancePhysics(actions){
     this.events=[];this.tick++;this.roundTick++;
     const r=this.rules,commands=this.tanks.map(t=>normalizeAction(actions[t.id]));
     if(this.competition?.radio&&this.roundTick%6===1){
@@ -194,7 +195,7 @@ export class Arena {
     }
     const nearby=nearbyTanks(this.tanks,r,this.map.width);
     const activeShots=new Uint32Array(this.playerCount);
-    for(const b of this.bullets)activeShots[b.owner]++;
+    for(const b of this.bullets)if(b.owner>=0)activeShots[b.owner]++;
     // Resolve axis sweeps in alternating order to avoid persistent side priority.
     const order=Array.from({length:this.playerCount},(_,i)=>(i+this.tick)%this.playerCount);
     for(const id of order){
@@ -205,7 +206,7 @@ export class Arena {
         const target=Math.atan2(a.moveY,a.moveX);
         t.heading+=clamp(angleDiff(target,t.heading),-r.turnSpeed*DT,r.turnSpeed*DT);
       }
-      const can=(x,y)=>!blocked(this.map,x,y,r.tankRadius)&&nearby(x,y,r.tankRadius*2).every(other=>other.id===id||other.hp<=0||Math.hypot(x-other.x,y-other.y)>=r.tankRadius*2-EPS);
+      const can=(x,y)=>!blocked(this.map,x,y,r.tankRadius)&&(this.ghosts||nearby(x,y,r.tankRadius*2).every(other=>other.id===id||other.hp<=0||Math.hypot(x-other.x,y-other.y)>=r.tankRadius*2-EPS));
       const dx=a.moveX*r.tankSpeed*DT,dy=a.moveY*r.tankSpeed*DT;
       const x=t.x,y=t.y;
       if(dx&&can(t.x+dx,t.y))t.x+=dx;
@@ -242,8 +243,8 @@ export class Arena {
         if(target){
           b.x+=dx*best;b.y+=dy*best;
           if(damage[target.id]<target.hp){
-            damage[target.id]++;lastHit[target.id]=b.owner;
-            if(target.id!==b.owner)this.tanks[b.owner].hits++;
+            damage[target.id]++;lastHit[target.id]=b.owner<0?null:b.owner;
+            if(b.owner>=0&&target.id!==b.owner)this.tanks[b.owner].hits++;
             this.impacts.push([this.roundTick,b.owner,target.id,b.bounces]);
             this.events.push({type:'hit',id:target.id,owner:b.owner,x:b.x,y:b.y});
           }
@@ -259,8 +260,12 @@ export class Arena {
       const previous=t.hp;t.hp=Math.max(0,t.hp-damage[i]);
       if(previous>0&&t.hp===0){t.vx=0;t.vy=0;const owner=lastHit[i];if(owner!==null&&owner!==i)this.tanks[owner].kills++;this.events.push({type:'elimination',id:i,owner});}
     });
+  }
+  step(actions=[]){
+    if(this.status!=='running')return [];
+    this.advancePhysics(actions);
     if(this.game){advanceGame(this);return this.events;}
-    const alive=this.tanks.filter(t=>t.hp>0);
+    const r=this.rules,alive=this.tanks.filter(t=>t.hp>0);
     if(alive.length<=1||this.roundTick*DT>=roundLimit(r.roundTime)-EPS){
       const hpMax=this.tanks.reduce((max,t)=>Math.max(max,t.hp),0),leaders=this.tanks.filter(t=>t.hp===hpMax&&t.hp>0);
       const winner=leaders.length===1?leaders[0].id:null;

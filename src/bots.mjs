@@ -210,6 +210,14 @@ function destination(s,kind,enemy){
  return null;
 }
 function decide(s,kind){
+ if(s.challenge){
+  const {goal}=s.challenge,{self,rules,map}=s;
+  const angle=s.tick/60*(kind==='guard' ? .62:1.1)+self.id*2;
+  const target=goal??{x:map.width/2+Math.cos(angle)*240,y:map.height/2+Math.sin(angle)*160};
+  const waypoint=routeWaypoint(map,self,target,rules.tankRadius);
+  const [moveX,moveY]=steer(s.challenge.ghosts?{...s,opponents:[]}:s,waypoint,self,kind,false);
+  return {moveX,moveY};
+ }
  let opponent=targetFor(s,kind),goal;
  if(s.objective){
   const holder=s.objective.crown?.holder;

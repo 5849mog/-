@@ -779,3 +779,55 @@ body:has(dialog[open]){overflow:hidden}
  #opponentPicker{margin:auto auto 0;max-width:100vw;width:100%;border-radius:18px 18px 0 0;padding:12px 12px max(16px,env(safe-area-inset-bottom))}
  #opponentSearch{font-size:16px}
 }
+
+/* Skill challenges share the arena palette and leave the course unobstructed. */
+#challengeStage .panel-title{align-items:center}
+#courseTitle{font-size:20px}
+#courseState,#courseIntro,#courseHelp,#courseError,#courseRuleError{margin-top:7px}
+#courseTime{color:var(--accent);font-size:23px}
+#courseCanvas{border-radius:10px;width:min(100%,92dvh);margin:auto}
+#courseCanvas.course-play{touch-action:none;cursor:crosshair}
+.course-tools,.course-seat,.course-record,.course-score{display:flex;align-items:center;gap:9px}
+.course-tools{margin-top:14px;flex-wrap:wrap}
+.course-tools .primary{min-width:96px}
+#courseSpeed{width:92px;margin-left:auto}
+#courseFields{border:0;padding:0;margin:0;min-width:0}
+#courseFields:disabled{opacity:.72}
+#courseFields label :is(select,input){display:block;margin-top:5px}
+#courseFields .panel-title{margin:16px 0 8px}
+#courseFields .pair{gap:9px}
+#courseAdvanced{border-block:1px solid var(--line);margin:12px 0;padding-block:10px}
+#courseAdvanced summary{font-size:13px;color:var(--accent)}
+#courseAdvanced p{margin-block:8px}
+#courseRules{font:13px/1.6 var(--mono);resize:vertical}
+#courseSeats,#courseScores,#courseHistory{max-height:270px;overflow:auto}
+.course-seat+.course-seat{margin-top:7px}
+.course-seat :is(select,button){flex:1;min-width:0}
+#courseScores{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));gap:7px;margin-top:15px}
+.course-score{padding:10px;background:var(--field);border-radius:9px;font-size:13px}
+.course-score span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.course-score small{color:var(--muted);margin-left:auto;white-space:nowrap;font:12px var(--mono)}
+.course-records{margin-top:16px}
+.course-records .panel-title{flex-wrap:wrap;overflow-wrap:anywhere}
+.course-record{justify-content:space-between;flex-wrap:wrap;border-top:1px solid var(--line);padding:10px 0}
+.course-record>div{overflow-wrap:anywhere;min-width:0}
+.course-record .card-actions{margin:0;gap:13px}
+#courseReturn{margin-top:14px}
+@media(min-width:821px) and (max-width:1240px){
+ .navigation{gap:3px}
+ .navigation button{padding-inline:8px}
+ .navigation .icon{display:none}
+}
+@media(max-width:700px){
+ .navigation .icon,.navigation span{display:none}
+ .navigation button{font-size:13px;padding-inline:1px}
+ .course-tools{gap:6px}
+ .course-tools button{padding-inline:8px}
+ #courseSpeed{width:76px;padding-inline:8px 20px;background-position:right 4px center;font-size:14px}
+ .guidance:has(#copyPrompt){gap:8px}
+ .guidance:has(#copyPrompt) button{font-size:13px;padding-inline:8px}
+}
+@media(max-width:380px){
+ .navigation button{font-size:12px}
+ .guidance:has(#copyPrompt) button .icon{display:none}
+}

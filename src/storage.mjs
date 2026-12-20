@@ -1,4 +1,5 @@
 import {matchFinished,SETTLEMENT_VERSION,maxRoundTicks,validRoundTime,validCompetition,validGame,validBook,won} from './modes.mjs';
+import {challengeHistory,validChallengeRecord} from './challenge-records.mjs';
 import {validLineups,mergeLineups} from './lineups.mjs';
 import {validEvaluation} from './evaluation.mjs';
 import {customKey,resolveVersion,validVersions,versionOf,updatedVersion,switchVersion,credit} from './versions.mjs';
@@ -173,6 +174,7 @@ function retiredStats(raw){
 function sanitize(raw){
  const extract=(list,fn,cap)=>{const map=new Map();if(Array.isArray(list))for(const v of list.slice(0,cap)){try{const row=fn(v);if(row)map.set(row.id,row);}catch{}}return [...map.values()];};
  return {version:2,algorithms:extract(raw?.algorithms,algorithm,CAP.algorithms),maps:extract(raw?.maps,mapRecord,CAP.maps),history:splitArchive(extract(raw?.history,validHistory,CAP.history)),settings:raw?.settings&&typeof raw.settings==='object'?raw.settings:{},
+  ...(Array.isArray(raw?.challenges)?{challenges:challengeHistory(raw.challenges)}:{}),
   ...(validLineups(raw?.lineups)?{lineups:structuredClone(raw.lineups)}:{}),
   ...(raw?.retired?{retired:retiredStats(raw.retired)}:{}),
   ...(Array.isArray(raw?.evaluations)?{evaluations:extract(raw.evaluations,x=>validEvaluation(x)?structuredClone(x):null,12)}:{})};
@@ -354,6 +356,16 @@ export class Library {
   }
   return history[0];
  }
+ recordChallenge(row){
+  if(!validChallengeRecord(row))throw Error('挑战记录格式错误，未写入数据。');
+  const challenges=challengeHistory([row,...(this.data.challenges??[])]);
+  try{this.commit({...this.data,challenges});}
+  catch(e){
+   if(!e.message.includes('存储失败')||!challenges[0].changes)throw e;
+   const {changes,...summary}=challenges[0];
+   this.commit({...this.data,challenges:[summary,...(this.data.challenges??[]).slice(0,59)]});
+  }
+ }
  export(){return JSON.stringify(this.data);}
  import(raw,{mode='restore'}={}){
   const next=validateBackup(raw);
@@ -363,6 +375,10 @@ export class Library {
     next[key]=current.concat(next[key].filter(row=>!ids.has(row.id)));
     if(key==='history')next.history.sort((a,b)=>b.date-a.date);
     if(overflow(key,next[key]))throw new Error('合并后超过容量限制，已取消合并，原数据保留');
+   }
+   if(this.data.challenges||next.challenges){
+    const combined=[...(this.data.challenges??[]),...(next.challenges??[])].sort((a,b)=>b.date-a.date);
+    next.challenges=challengeHistory(combined,true);
    }
    if(this.data.evaluations||next.evaluations){
     const old=this.data.evaluations||[],ids=new Set(old.map(x=>x.id));

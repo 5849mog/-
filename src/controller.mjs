@@ -1,3 +1,4 @@
+import {tacticalData,usesPro} from './pro.mjs';
 import {decisionFrame} from './decision-frame.mjs';
 import {EMPTY_ACTION,normalizeAction} from './engine.mjs';
 import {bots,getAction} from './bots.mjs';
@@ -12,6 +13,7 @@ export const DEFAULT_SOURCE = `function decide(state) {
 export class BotController {
   constructor(kind,source,onError=()=>{},{workerFactory=()=>new Worker(new URL('./bot-worker.js'+new URL(import.meta.url).search,import.meta.url)),timeout=DECISION_TIMEOUT}={}){
     this.kind=kind;this.source=source;this.onError=onError;this.timeout=timeout;
+    this.pro=kind==='custom'&&usesPro(source);
     this.ready=kind!=='custom';this.failed=false;this.disposed=false;this.request=0;this.pending=null;this.lastElapsed=0;this.maxElapsed=0;this.decisions=0;this.samples=[];
     this.whenReady=new Promise(resolve=>{this.resolveReady=resolve;});
     if(kind!=='custom')this.resolveReady(true);else this.init(workerFactory);
@@ -60,6 +62,7 @@ export class BotController {
     let resolve;const promise=new Promise(r=>resolve=r);
     this.pending={id,resolve,promise,started:performance.now()};
     try{
+      if(this.pro)state={...state,pro:tacticalData(state)};
       this.worker.postMessage({type:'decide',requestId:id,state});
       if(this.pending)this.timer=setTimeout(()=>this.fail('单次决策超过 '+this.timeout+'ms，已停止该算法'),this.timeout);
     }catch(error){this.fail(error.message);}

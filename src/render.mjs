@@ -1,3 +1,4 @@
+import {drawCourse} from './challenge-render.mjs';
 import {drawObjectives} from './mode-view.mjs';
 export const COLORS=['#62c9ff','#ffa373','#7bdb9d','#d4a7f8','#f2db70'];
 // Keep the original colors and generate stable hex colors for additional seats.
@@ -171,11 +172,16 @@ function drawCaption(ctx,{id,label},a,x,y,w,h,scale){
 function drawAction(ctx,arena,effects,humanId,focus,{x:left,y:top,w,h},unit){
  const {map,tanks,bullets}=arena;
  if(arena.game)drawObjectives(ctx,arena,seatColor,unit);
+ if(arena.challenge)drawCourse(ctx,arena,seatColor,unit);
  // Omit overlapping numbers when a whole arena is scaled down on a small screen.
  const dense=tanks.length>5&&65/unit<7*String(tanks.length).length+4;
  for(const t of tanks){
   if((t.x<left-45||t.x>left+w+45||t.y<top-45||t.y>top+h+45))continue;
   if(t.waiting||t.respawn)continue;
+  if(arena.challenge?.course==='fog'){
+   const observer=tanks[arena.viewSeat]?.hp?tanks[arena.viewSeat]:tanks.find(v=>v.hp)??tanks[0];
+   if(Math.hypot(t.x-observer.x,t.y-observer.y)>arena.challenge.overrides.sight)continue;
+  }
   const col=seatColor(t.team??t.id);
   const detail=!dense&&unit<=1.8;
   ctx.save();ctx.translate(t.x,t.y);ctx.globalAlpha=t.hp>0?1:.22;
@@ -209,7 +215,8 @@ function drawAction(ctx,arena,effects,humanId,focus,{x:left,y:top,w,h},unit){
  }
  for(const b of bullets){
   if((b.x<left-24||b.x>left+w+24||b.y<top-24||b.y>top+h+24))continue;
-  ctx.strokeStyle=seatColor(tanks[b.owner]?.team??b.owner)+'77';ctx.lineWidth=Math.max(2,unit);ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(b.x-b.vx*.035,b.y-b.vy*.035);ctx.stroke();ctx.fillStyle=seatColor(tanks[b.owner]?.team??b.owner);ctx.beginPath();ctx.arc(b.x,b.y,Math.max(3.5,1.6*unit),0,Math.PI*2);ctx.fill();}
+  const ink=b.owner<0?'#ff9876':seatColor(tanks[b.owner]?.team??b.owner);
+  ctx.strokeStyle=ink+'77';ctx.lineWidth=Math.max(2,unit);ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(b.x-b.vx*.035,b.y-b.vy*.035);ctx.stroke();ctx.fillStyle=ink;ctx.beginPath();ctx.arc(b.x,b.y,Math.max(3.5,1.6*unit),0,Math.PI*2);ctx.fill();}
  const player=tanks[humanId];
  if((focus||tanks.length>5)&&player?.hp>0){
   ctx.beginPath();ctx.arc(player.x,player.y,Math.max(24,10*unit),0,Math.PI*2);

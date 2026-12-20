@@ -37,3 +37,18 @@ Bullet = {id,owner,x,y,vx,vy,bounces,life}
 - 无效数值被引擎清洗；没有其他控制接口，不能直接改变世界状态。
 
 目标：自行选择强大的策略，综合多对手目标选择、路径规划、连续弹道及反弹预测、多弹丸躲避、避免自伤、进攻和防守时机、卡墙恢复与超时预算。请针对拥挤和超大地图泛化，不仅适用于固定地图。输出可直接导入平台的完整 JS 代码。`;
+
+export const PRO_PROMPT=AI_PROMPT+`
+
+高级脚本扩展（Pro 1，兼容 API v2）
+请将代码块内的第一行写为 // @ricochet-pro，下一行起编写完整的同步 decide(state) 和辅助函数。仍只输出一个 Markdown JavaScript 代码块。普通脚本可直接省略标记。若 state.pro 不存在，使用原始快照独立决策。扩展只增加输入，动作格式不变。
+- const p = state.pro。p.version 为 1，p.decisionTicks 为 6。p.ammo 是剩余在场弹丸名额，p.ready 表示下一步冷却与名额允许开火，未判断炮口遮挡。
+- p.rivals 按距离列出最近 12 个仍存活的对手。每项有 id、distance、bearing（弧度）、closing（接近速度，正值表示靠近）、visible（弹丸半径直线无墙）、direct（坦克半径直线无墙）、lead（匀速 0.3 秒后的 x,y）。请结合对手冷却、掩体、队友和比赛目标判断威胁。
+- p.projectiles 给出最近 24 发弹的 id、path、closest。path 最多推演 0.8 秒和 2 次反弹，每段含 x1,y1,x2,y2,start,end（相对当前的秒数）。closest 为自身保持当前速度时最近的 {at,clearance}，负间距代表可能碰撞。自身首段免伤会跳过，若无有效段为 null。预测不判断其他坦克截弹、队友免伤或护盾，按 owner、team、shield 再过滤。高密弹幕要检查未列出的 state.bullets。
+- p.exits 是 16 个方向 {x,y,free}，x,y 为单位向量，free 是按 0.1 秒步长、最多 0.4 秒的直线路程采样，只检查可见墙体和边界。p.nav 为当前挑战目标或最近对手的 {x,y,next}，next 是绕墙寻路建议点 {x,y}，没有目标时 nav 为 null。
+- 建议按剩余弹道时间评估候选移动的最近间距，模拟首个决策周期的轴向碰撞，比较风险、目标进度与逃生空间。保留短期记忆，检测卡墙、开局和 round 变化，避免在对称选项间抖动。所有推演都可能因之后的转向或未观测环境而失效。
+
+独立关卡使用 state.mode === "challenge"，每场仅一局。仅移动生效，其他选手不可攻击。const c = state.challenge，c.course 是关卡名，c.level 为 0–2，c.config 给出本关规则。c.goal 为当前目标 {x,y} 或 null，c.goals 为目标列表，c.radius 为触发半径，c.progress 为通过数量或就位状态，c.ghosts 为 true 时选手可互相穿过。
+- dodge 极限闪避按存活时间排名。escape 突围要在火力中抵达出口。c.turrets 为固定炮台 {id,x,y,aim,fireAt,shots}，发射前 18 tick 锁定方向，fireAt 是 roundTick，弹丸 owner 为 -1。闪避关每 10 秒增加压力，20/40 秒起分别发射三联和五联，夹角 0.17 弧度。结合当前弹道、预警与出口空间躲避。
+- maze 穿越迷宫，route、unknown 顺序通过检查点，chase 截获带 vx,vy 的移动目标。fog 的 state.seed 为 null、出生点隐藏，墙与选手按 c.config.sight 半径过滤，只能根据观测建立记忆。sync 需要所有选手同时站在各自目标内，c.hold 连续达到 c.config.holdTicks 才能完成。
+请同时适配竞技模式与挑战，在没有对手、没有目标或弹幕密集时仍能正常决策。`;

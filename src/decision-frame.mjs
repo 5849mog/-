@@ -5,7 +5,7 @@ const builtins=new Set(Object.values(bots));
 export function decisionFrame(arena){
  let state,live,reach,byId;
  return (i,decide)=>{
-  if(arena.competition?.radio||!builtins.has(decide))return arena.snapshot(i);
+  if(arena.challenge||arena.competition?.radio||!builtins.has(decide))return arena.snapshot(i);
   if(!state){
    state=arena.snapshot(i);
    live=state.tanks.filter(t=>t.alive);

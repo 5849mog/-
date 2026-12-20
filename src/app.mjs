@@ -1,3 +1,4 @@
+import {challengeView} from './challenge-view.mjs';
 import {codeTools} from './code-editor.mjs';
 import {createLeaderboard} from './leaderboard.mjs';
 import {identity} from './analysis.mjs';
@@ -29,7 +30,7 @@ import {createArchive} from './archive.mjs';
 import {extractSource,checkSource} from './algorithm-source.mjs';
 import {PRESETS,validateMap,blankMap} from './maps.mjs';
 import {Library,STORAGE_KEY,validateBackup,validSavedCount,readReplay,readPlaylist} from './storage.mjs';
-import {AI_PROMPT} from './prompt.mjs';
+import {AI_PROMPT,PRO_PROMPT} from './prompt.mjs';
 import {seatColor,drawMap,previewMap,renderArena,pickSeat} from './render.mjs';
 let storage;try{storage=window.localStorage;}catch{storage={getItem:()=>null,setItem:()=>{throw new Error('禁用本地存储');}};}
 const library=new Library(storage);
@@ -104,7 +105,7 @@ function focusMode(value){
 }
 $('focusMode').onclick=()=>focusMode(!focused);
 function openHelp(id){
- pauseHuman();
+ challenges?.suspend();pauseHuman();
  $(id).showModal();
 }
 $('showGuide').onclick=()=>openHelp('guide');
@@ -368,10 +369,13 @@ function refreshCounts(){
  write($('algorithmCount'),Object.keys(botInfo).length+library.data.algorithms.length);
  write($('mapCount'),PRESETS.length+library.data.maps.length);
 }
+let challenges;
 function view(id){
  drag=null;currentView=id;document.querySelectorAll('.view').forEach(x=>x.hidden=x.id!==id);
  document.querySelectorAll('[data-view]').forEach(b=>{const active=b.dataset.view===id;b.classList.toggle('selected',active);b.setAttribute('aria-current',active?'page':'false');});
  if(id==='arenaView'){refresh();redraw();}else{if(focused)focusMode(false);pauseHuman();}
+ if(id==='challengeView')challenges??=challengeView({library,info,roster:()=>seats.slice(0,playerCount)});
+ challenges?.show(id==='challengeView');
  if(id==='algorithmsView')renderAlgorithms();if(id==='mapsView'){$('rosterPreview').hidden=true;renderMaps();drawEditor();}if(id==='historyView')renderHistory();
  window.scrollTo?.(0,0);
 }
@@ -598,8 +602,14 @@ function openBot(a){
 function editAlgorithm(a=null){if(!a)$('resumeBot').hidden=true;botDirty=false;algId=a?.id||null;$('algorithmEditorTitle').textContent=algId?'编辑算法':'新建算法';$('algorithmName').value=a?.name||'';$('algorithmAuthor').value=a?.author||'';$('algorithmTags').value=a?.tags||'';$('algorithmDescription').value=a?.description||'';$('source').value=a?.source||'';$('saveCopy').hidden=!algId;refreshSource();notice('algorithmNotice','');}
 $('newAlgorithm').onclick=()=>openBot();
 ['algorithmSearch','algorithmFilter','algorithmSort'].forEach(id=>$(id).addEventListener(id==='algorithmSearch'?'input':'change',renderAlgorithms));
-$('promptText').textContent=AI_PROMPT;
-$('copyPrompt').onclick=async()=>{try{await navigator.clipboard.writeText(AI_PROMPT);toast('AI 开发规范已复制');}catch{$('promptText').parentElement.open=true;toast('无法自动复制，请在展开的规范中手动复制',true);}};
+for(const [id,body,label] of [['copyPrompt',AI_PROMPT,'AI 开发规范'],['copyProPrompt',PRO_PROMPT,'扩展版 AI 开发规范']]){
+ const pre=$(id==='copyPrompt'?'promptText':'proPromptText');
+ pre.textContent=body;
+ $(id).onclick=async()=>{
+  try{await navigator.clipboard.writeText(body);toast(label+'已复制');}
+  catch{pre.parentElement.open=true;toast('请在展开的规范中手动复制',true);}
+ };
+}
 $('loadFile').onclick=()=>$('file').click();
 const unwrapCode=extractSource;
 $('file').onchange=async()=>{const file=$('file').files[0];if(!file)return;try{const code=unwrapCode(await readFile(file,262144));if(botDirty&&$('source').value&&!confirm('用文件替换当前未保存的代码？'))return;$('source').value=code;refreshSource();botDirty=true;if(!$('algorithmName').value)$('algorithmName').value=file.name.replace(/\.m?js$/i,'');notice('algorithmNotice','代码已导入，保存后可参赛。');}catch(e){notice('algorithmNotice',e.message,true);}finally{$('file').value='';}};
@@ -821,7 +831,7 @@ $('closeReport').onclick=()=>$('report').close();
 const backupDialog=$('backupDialog');
 let pendingBackup=null;
 function summary(data){
- return data.algorithms.length+' 个算法 · '+data.maps.length+' 张地图 · '+(data.lineups?.length||0)+' 个方案 · '+data.history.length+' 份战报 · '+data.history.filter(h=>h.replay).length+' 份回放 · '+(data.evaluations?.length||0)+' 份评测';
+ return data.algorithms.length+' 个算法 · '+data.maps.length+' 张地图 · '+(data.lineups?.length||0)+' 个方案 · '+data.history.length+' 份战报 · '+data.history.filter(h=>h.replay).length+' 份回放 · '+(data.evaluations?.length||0)+' 份评测 · '+(data.challenges?.length||0)+' 次挑战';
 }
 $('exportBackup').onclick=()=>attempt(()=>{
  if((botDirty||mapDirty||running)&&!confirm('备份包含已保存的小局，未结算的小局和未保存的编辑不会导出。继续导出吗？'))return;
@@ -831,6 +841,7 @@ $('exportBackup').onclick=()=>attempt(()=>{
  download('ricochet-lab-backup-'+stamp+'.json',library.export());
 });
 $('importBackup').onclick=()=>{
+ if(challenges?.running){toast('请先结束当前挑战或回放，再恢复备份。',true);return;}
  if(running){toast('请先结束当前对局或等待连战完成，再恢复备份。',true);return;}
  $('backupFile').click();
 };
@@ -981,10 +992,10 @@ window.addEventListener('keydown',e=>{
  if(e.target.closest?.('input,textarea,select,button,summary'))return;
  if(e.code==='KeyP'&&!e.repeat&&currentView==='arenaView'&&!e.ctrlKey&&!e.metaKey){setPaused(!paused);return;}
  if(keySet.has(e.code)&&running&&!paused&&humanId>=0&&currentView==='arenaView'){e.preventDefault();input.keys.add(e.code);}});
-window.addEventListener('keyup',e=>input.keys.delete(e.code));window.addEventListener('blur',()=>{clearInput();pauseHuman();});
+window.addEventListener('keyup',e=>input.keys.delete(e.code));window.addEventListener('blur',()=>{clearInput();pauseHuman();challenges?.suspend();});
 document.addEventListener('visibilitychange',()=>{
  clearInput();acc=0;last=performance.now();
- if(document.hidden)pauseHuman();else redraw();
+ if(document.hidden){pauseHuman();challenges?.suspend();}else redraw();
 });
 function pointAim(e){const p=canvas.getBoundingClientRect();input.mouse={x:(e.clientX-p.left)*arena.map.width/p.width,y:(e.clientY-p.top)*arena.map.height/p.height};}
 canvas.addEventListener('pointermove',e=>{if(running&&!paused&&e.pointerType==='mouse'&&humanId>=0)pointAim(e);});
